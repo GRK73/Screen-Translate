@@ -29,17 +29,32 @@ public static partial class BlockBuilder
     public static List<TextBlock> Build(IEnumerable<TextLine> lines)
     {
         var groups = new List<List<TextLine>>();
-        foreach (var line in lines.Where(l => NeedsTranslation(l.Text)).OrderBy(l => l.Bounds.Y).ThenBy(l => l.Bounds.X))
+        foreach (var raw in lines.OrderBy(l => l.Bounds.Y).ThenBy(l => l.Bounds.X))
         {
-            var home = groups.Where(g => Continues(g, line)).OrderBy(g => line.Bounds.Y - g[^1].Bounds.Bottom).FirstOrDefault();
-            if (home is null) groups.Add([line]);
-            else home.Add(line);
+            var line = WithoutBullet(raw, out bool isListItem);
+            bool standsAlone = NeedsTranslation(line.Text);
+            // A lone character is noise by itself but may be the wrapped end of a Chinese or Japanese paragraph.
+            if (!standsAlone && !Scripts.IsCjk(line.Script)) continue;
+            var home = isListItem ? null : groups.Where(g => Continues(g, line)).MinBy(g => line.Bounds.Y - g[^1].Bounds.Bottom);
+            if (home is not null) home.Add(line);
+            else if (standsAlone) groups.Add([line]);
         }
         return groups.ConvertAll(ToBlock);
     }
 
+    private static TextLine WithoutBullet(TextLine line, out bool found)
+    {
+        string rest = line.Text.TrimStart('•', '●', '○', '■', '□', '▪', '◆', '◇', '▶', '►', '※', '・', '·', '-', ' ');
+        found = rest.Length < line.Text.Length && rest.Length > 0;
+        if (!found) return line;
+        // Keep the bullet itself visible: the block starts at the text behind it.
+        var b = line.Bounds;
+        int skip = Math.Min(b.Width / 2, (int)(CharacterWidth(line) * TextLength(line.Text[..^rest.Length])));
+        return line with { Text = rest, Bounds = PixelRect.FromEdges(b.X + skip, b.Y, b.Right, b.Bottom) };
+    }
+
     /// <summary>
-    /// A line continues a paragraph when it sits right below it with the same size and alignment, and the previous
+    /// A line continues a paragraph when it sits right below it in the same size and alignment, and the previous
     /// line was broken for lack of space rather than on purpose. The last test keeps menus and lists apart.
     /// </summary>
     private static bool Continues(List<TextLine> group, TextLine next)
@@ -47,11 +62,11 @@ public static partial class BlockBuilder
         var last = group[^1];
         PixelRect a = last.Bounds, b = next.Bounds;
         double height = (a.Height + b.Height) / 2.0;
-        if (Math.Abs(a.Height - b.Height) > height * 0.3) return false;
+        if (Math.Abs(a.Height - b.Height) > height * 0.45) return false;
+        if (!SameLanguage(last, next) || !SameSize(last, next)) return false;
 
         double gap = b.Y - a.Bottom;
-        if (gap < -height * 0.4 || gap > height * 0.75) return false;
-        if (!SameWriting(last.Script, next.Script)) return false;
+        if (gap < -height * 0.4 || gap > height * 0.5) return false;
 
         double left = group.Min(l => l.Bounds.X), right = group.Max(l => l.Bounds.Right);
         bool leftAligned = Math.Abs(a.X - b.X) < height * 0.8;
@@ -64,6 +79,22 @@ public static partial class BlockBuilder
         return a.Width + FirstWordWidth(next) > columnWidth * 0.98;
     }
 
+    /// <summary>
+    /// Compares character widths, which tell a heading from its body more reliably than the detected box heights.
+    /// </summary>
+    private static bool SameSize(TextLine a, TextLine b)
+    {
+        if (TextLength(a.Text) < 5 || TextLength(b.Text) < 5) return true;
+        double x = CharacterWidth(a), y = CharacterWidth(b);
+        double tolerance = Scripts.IsCjk(a.Script) ? 0.15 : 0.25;
+        return Math.Abs(x - y) <= Math.Max(x, y) * tolerance;
+    }
+
+    /// <summary>Length in full-width characters.</summary>
+    private static double TextLength(string text) => text.Sum(c => c < '\u2000' ? 0.5 : 1.0);
+
+    private static double CharacterWidth(TextLine line) => line.Bounds.Width / TextLength(line.Text);
+
     private static double FirstWordWidth(TextLine line)
     {
         double perCharacter = (double)line.Bounds.Width / line.Text.Length;
@@ -72,7 +103,13 @@ public static partial class BlockBuilder
         return (characters + 1) * perCharacter;
     }
 
-    private static bool SameWriting(Script a, Script b) => a == b || Scripts.IsCjk(a) && Scripts.IsCjk(b);
+    private static bool SameLanguage(TextLine a, TextLine b)
+    {
+        if (a.Script == b.Script) return true;
+        if (!Scripts.IsCjk(a.Script) || !Scripts.IsCjk(b.Script)) return false;
+        // Japanese can go a few characters without kana; a longer run of pure Han characters is Chinese.
+        return Scripts.Letters((a.Script == Script.Han ? a : b).Text) <= 7;
+    }
 
     private static TextBlock ToBlock(List<TextLine> lines)
     {

@@ -45,17 +45,17 @@ return 0;
 
 void Draw(TranslatedBlock block)
 {
-    var (background, foreground, size) = block.Appearance;
-    var fit = TextFitter.Fit(block.Korean, block.Bounds.Width, block.Bounds.Height, block.MaxWidth, size, Measure);
+    var (background, foreground, _) = block.Appearance;
+    var (left, top, fit) = block.Fit(Measure);
     using var fill = new SKPaint { Color = new SKColor(background.R, background.G, background.B) };
     using var ink = new SKPaint { Color = new SKColor(foreground.R, foreground.G, foreground.B), IsAntialias = true };
     using var font = new SKFont(typeface, (float)fit.FontSize);
-    canvas.DrawRect(block.Bounds.X, block.Bounds.Y, (float)fit.Width, (float)fit.Height, fill);
+    canvas.DrawRect((float)left, (float)top, (float)fit.Width, (float)fit.Height, fill);
     var lines = Wrap(block.Korean, font, fit.Width);
-    float step = (float)fit.FontSize * 1.33f, y = block.Bounds.Y + ((float)fit.Height - step * lines.Count) / 2 + (float)fit.FontSize * 1.03f;
+    float step = (float)fit.FontSize * 1.33f, y = (float)top + ((float)fit.Height - step * lines.Count) / 2 + (float)fit.FontSize * 1.03f;
     foreach (var line in lines)
     {
-        float x = block.Centred ? block.Bounds.X + ((float)fit.Width - font.MeasureText(line)) / 2 : block.Bounds.X + 3;
+        float x = block.Centred ? (float)left + ((float)fit.Width - font.MeasureText(line)) / 2 : (float)left + 3;
         canvas.DrawText(line, x, y, SKTextAlign.Left, font, ink);
         y += step;
     }

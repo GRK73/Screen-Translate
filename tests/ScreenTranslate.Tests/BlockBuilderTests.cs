@@ -65,12 +65,47 @@ public class BlockBuilderTests
     }
 
     [Fact]
+    public void KeepsJapaneseListItemsApart()
+    {
+        var blocks = BlockBuilder.Build(
+        [
+            Line("人気アニメの続編が制作決定", 712, 94, 175, 20),
+            Line("大雪の影響で新幹線に遅れ", 712, 129, 162, 20),
+            Line("•初詣の混雑予想を公開", 698, 164, 150, 20),
+        ]);
+        Assert.Equal(["人気アニメの続編が制作決定", "大雪の影響で新幹線に遅れ", "初詣の混雑予想を公開"], blocks.Select(b => b.Text));
+        Assert.True(blocks[2].Bounds.X > 700);
+    }
+
+    [Fact]
+    public void KeepsJapaneseAndChineseApart()
+    {
+        var blocks = BlockBuilder.Build(
+        [
+            Line("ゲームを終了してもよろしいですか？保存していないデータは失われます。", 20, 674, 500, 20),
+            Line("您的订单已发货，预计三天内送达。", 20, 702, 240, 20),
+        ]);
+        Assert.Equal(2, blocks.Count);
+    }
+
+    [Fact]
+    public void AttachesASingleWrappedCharacter()
+    {
+        var blocks = BlockBuilder.Build(
+        [
+            Line("新型ゲーム機、来春に発売へ価格は据え置きの見通", 20, 66, 640, 36),
+            Line("し", 20, 101, 36, 36),
+        ]);
+        Assert.EndsWith("見通し", Assert.Single(blocks).Text);
+    }
+
+    [Fact]
     public void KeepsHeadingAndBodyApart()
     {
         var blocks = BlockBuilder.Build(
         [
-            Line("Update could not be installed", 342, 97, 328, 36),
-            Line("The update failed because another program is using", 340, 138, 330),
+            Line("Update could not be installed", 342, 97, 328, 27),
+            Line("The update failed because another program is using", 340, 126, 330),
         ]);
         Assert.Equal(2, blocks.Count);
     }

@@ -16,20 +16,28 @@ public class LayoutTests
 
     [Fact]
     public void KeepsSizeWhenItFits() =>
-        Assert.Equal(new FittedText(14, 100, 20), TextFitter.Fit("파일", 100, 20, 160, 14, Measure));
+        Assert.Equal(new FittedText(14, 100, 20), TextFitter.Fit("파일", 100, 20, 160, 40, 14, Measure));
 
     [Fact]
     public void WidensBeforeShrinkingMuch()
     {
-        var fit = TextFitter.Fit("가나다라마바사아자차", 100, 20, 160, 14, Measure);
+        var fit = TextFitter.Fit("가나다라마바사아자차", 100, 20, 160, 40, 14, Measure);
         Assert.Equal(14, fit.FontSize);
         Assert.Equal(140, fit.Width);
     }
 
     [Fact]
+    public void UsesASecondLineBeforeShrinkingMuch()
+    {
+        var fit = TextFitter.Fit("가나다라마바사아자차", 100, 20, 100, 40, 14, Measure);
+        Assert.Equal(14, fit.FontSize);
+        Assert.InRange(fit.Height, 36, 40);
+    }
+
+    [Fact]
     public void ShrinksWhenThereIsNoRoom()
     {
-        var fit = TextFitter.Fit("가나다라마바사아자차", 100, 20, 100, 14, Measure);
+        var fit = TextFitter.Fit("가나다라마바사아자차", 100, 20, 100, 20, 14, Measure);
         Assert.InRange(fit.FontSize, 9, 10);
         Assert.Equal(100, fit.Width);
     }
@@ -40,7 +48,9 @@ public class LayoutTests
         var image = Fill(300, 40, new Rgb(20, 20, 20));
         Paint(image, new PixelRect(10, 0, 130, 40), new Rgb(43, 82, 120));
         var block = new TextBlock("text", [new TextLine("text", 1, new PixelRect(20, 10, 100, 20), Script.Latin)], new PixelRect(20, 10, 100, 20), Script.Latin);
-        Assert.InRange(ScreenTranslator.FreeWidth(image, block, new Rgb(43, 82, 120)), 100, 120);
+        var blue = new Rgb(43, 82, 120);
+        Assert.InRange(ScreenTranslator.FreeSpace(image, block, blue, 1), 10, 20);
+        Assert.InRange(ScreenTranslator.FreeSpace(image, block, blue, -1), 1, 10);
     }
 
     [Fact]

@@ -9,10 +9,22 @@ namespace ScreenTranslate.Core;
 
 public enum TranslationSource { Glossary, Cache, Model }
 
-/// <param name="MaxWidth">Width the translation may use before it would touch neighbouring text.</param>
+/// <param name="FreeRight">Plain background to the right that a longer translation may use, in pixels.</param>
+/// <param name="FreeLeft">The same on the left, for labels with no room on the right.</param>
+/// <param name="FreeVertical">Plain background both above and below that a second line may use.</param>
 public sealed record TranslatedBlock(
-    string Original, string Korean, PixelRect Bounds, int LineCount, double MaxWidth, bool Centred,
-    Appearance Appearance, TranslationSource Source);
+    string Original, string Korean, PixelRect Bounds, bool Centred,
+    int FreeLeft, int FreeRight, int FreeVertical, Appearance Appearance, TranslationSource Source)
+{
+    /// <summary>Position, size and font size for the translation, relative to the captured image.</summary>
+    public (double X, double Y, FittedText Text) Fit(MeasureText measure)
+    {
+        var fit = TextFitter.Fit(Korean, Bounds.Width, Bounds.Height,
+            Bounds.Width + FreeLeft + FreeRight, Bounds.Height + 2 * FreeVertical, Appearance.FontSize, measure);
+        double left = Math.Max(0, fit.Width - Bounds.Width - FreeRight);
+        return (Bounds.X - left, Bounds.Y - (fit.Height - Bounds.Height) / 2, fit);
+    }
+}
 
 public sealed record TranslationStats(
     TimeSpan Detect, TimeSpan Recognize, TimeSpan FirstShown, TimeSpan Total,
@@ -72,8 +84,9 @@ public sealed class ScreenTranslator(OcrEngine ocr, Glossary glossary, ITranslat
             // Names and codes often come back unchanged; covering them would only blur the screen.
             if (string.Equals(korean, block.Text, StringComparison.OrdinalIgnoreCase)) return;
             var appearance = Appearance.Sample(image, block);
-            onBlock(new TranslatedBlock(block.Text, korean, block.Bounds, block.Lines.Count,
-                FreeWidth(image, block, appearance.Background), IsCentred(block), appearance, source));
+            onBlock(new TranslatedBlock(block.Text, korean, block.Bounds, IsCentred(block),
+                FreeSpace(image, block, appearance.Background, -1), FreeSpace(image, block, appearance.Background, 1),
+                FreeVertical(image, block, appearance.Background), appearance, source));
             first ??= clock.Elapsed;
         }
     }
@@ -85,28 +98,60 @@ public sealed class ScreenTranslator(OcrEngine ocr, Glossary glossary, ITranslat
     }
 
     /// <summary>
-    /// The box may grow to the right over plain background only, so it stops at other text and at the edge of
-    /// the button, bubble or panel it sits on.
+    /// Counts the plain background columns next to a block, so a longer translation stops at other text and at the
+    /// edge of the button, bubble or panel it sits on.
     /// </summary>
-    internal static double FreeWidth(ScreenImage image, TextBlock block, Rgb background)
+    internal static int FreeSpace(ScreenImage image, TextBlock block, Rgb background, int direction)
     {
         var b = block.Bounds;
-        int margin = (int)(block.LineHeight * 0.35);
-        int limit = Math.Min(image.Width, b.X + (int)Math.Max(b.Width * 1.6, b.Width + block.LineHeight * 3) + margin);
-        int x = b.Right;
-        while (x < limit && IsPlain(x)) x++;
-        return Math.Max(b.Width, x - margin - b.X);
+        double height = block.LineHeight;
+        int margin = (int)(height * 0.3);
+        // To the left only button padding is worth using; growing further would break the alignment of a column.
+        int limit = margin + (int)(direction < 0 ? height * 0.8 : Math.Max(b.Width * 0.6, height * 3));
+        int free = 0;
+        while (free < limit)
+        {
+            int column = direction < 0 ? b.X - 1 - free : b.Right + free;
+            if (column < 0 || column >= image.Width || !IsPlain(column)) break;
+            free++;
+        }
+        return Math.Max(0, free - margin);
 
         bool IsPlain(int column)
         {
             for (int y = b.Y; y < b.Bottom; y++)
-            {
-                int p = (y * image.Width + column) * 4;
-                if (Math.Abs(image.Pixels[p] - background.B) > 12 || Math.Abs(image.Pixels[p + 1] - background.G) > 12
-                    || Math.Abs(image.Pixels[p + 2] - background.R) > 12) return false;
-            }
+                if (!IsBackground(image, column, y, background)) return false;
             return true;
         }
+    }
+
+    internal static int FreeVertical(ScreenImage image, TextBlock block, Rgb background)
+    {
+        var b = block.Bounds;
+        int limit = (int)(block.LineHeight * 1.6);
+        // Leave half of the gap to the block on the other side, which may grow as well.
+        return Math.Min(Count(b.Y - 1, -1), Count(b.Bottom, 1)) / 2;
+
+        int Count(int row, int step)
+        {
+            int free = 0;
+            while (free < limit && row >= 0 && row < image.Height && IsPlain(row)) (free, row) = (free + 1, row + step);
+            return free;
+        }
+
+        bool IsPlain(int row)
+        {
+            for (int x = b.X; x < b.Right; x++)
+                if (!IsBackground(image, x, row, background)) return false;
+            return true;
+        }
+    }
+
+    private static bool IsBackground(ScreenImage image, int x, int y, Rgb background)
+    {
+        int p = (y * image.Width + x) * 4;
+        return Math.Abs(image.Pixels[p] - background.B) <= 12 && Math.Abs(image.Pixels[p + 1] - background.G) <= 12
+            && Math.Abs(image.Pixels[p + 2] - background.R) <= 12;
     }
 
     private static bool IsCentred(TextBlock block)

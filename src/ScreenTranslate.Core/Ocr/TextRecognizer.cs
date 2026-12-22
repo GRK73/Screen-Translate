@@ -5,13 +5,24 @@ using YamlDotNet.RepresentationModel;
 
 namespace ScreenTranslate.Core.Ocr;
 
-/// <param name="Text">Decoded text.</param>
-/// <param name="Confidence">Mean probability of the emitted characters.</param>
-/// <param name="MaxGap">
-/// Widest stretch without any emitted character, in line heights. A large gap means the model skipped glyphs
-/// it has no class for, even when it is confident about the characters it did emit.
-/// </param>
-public readonly record struct Recognition(string Text, float Confidence, float MaxGap);
+/// <param name="Text">The character as emitted by the model.</param>
+/// <param name="Position">Horizontal centre, in line heights from the left edge of the line.</param>
+public readonly record struct Glyph(string Text, float Position, float Probability);
+
+/// <param name="Width">Width of the line in line heights.</param>
+public sealed record Recognition(IReadOnlyList<Glyph> Glyphs, float Width)
+{
+    public string Text { get; } = string.Concat(Glyphs.Select(g => g.Text)).Trim();
+
+    public float Confidence { get; } = Glyphs.Count == 0 ? 0 : Glyphs.Average(g => g.Probability);
+
+    /// <summary>
+    /// Widest stretch without any character, in line heights. A large gap means the model skipped glyphs it has no
+    /// class for, even when it is confident about the ones it did emit.
+    /// </summary>
+    public float MaxGap { get; } = Glyphs.Select(g => g.Position).Append(Width)
+        .Zip(Glyphs.Select(g => g.Position).Prepend(0), (next, previous) => next - previous).Max();
+}
 
 /// <summary>Reads detected lines with one PP-OCR recognition model (CTC decoding).</summary>
 public sealed class TextRecognizer : IDisposable
@@ -72,26 +83,17 @@ public sealed class TextRecognizer : IDisposable
 
     private Recognition Decode(ReadOnlySpan<float> probs, int steps, int classes, double stepWidth, int contentWidth)
     {
-        var text = new System.Text.StringBuilder();
-        double sum = 0, lastX = 0, maxGap = 0;
-        int count = 0, previous = 0;
+        var glyphs = new List<Glyph>();
+        int previous = 0;
         for (int t = 0; t < steps; t++)
         {
             var row = probs.Slice(t * classes, classes);
             int best = System.Numerics.Tensors.TensorPrimitives.IndexOfMax(row);
             if (best != 0 && best != previous)
-            {
-                text.Append(_characters[best]);
-                sum += row[best];
-                count++;
-                double x = Math.Min(contentWidth, (t + 0.5) * stepWidth);
-                maxGap = Math.Max(maxGap, x - lastX);
-                lastX = x;
-            }
+                glyphs.Add(new Glyph(_characters[best], (float)(Math.Min(contentWidth, (t + 0.5) * stepWidth) / LineHeight), row[best]));
             previous = best;
         }
-        maxGap = Math.Max(maxGap, contentWidth - lastX);
-        return new Recognition(text.ToString().Trim(), count == 0 ? 0 : (float)(sum / count), (float)(maxGap / LineHeight));
+        return new Recognition(glyphs, (float)contentWidth / LineHeight);
     }
 
     public void Dispose() => _session.Dispose();

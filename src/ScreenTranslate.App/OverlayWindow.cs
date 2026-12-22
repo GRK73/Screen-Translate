@@ -81,16 +81,15 @@ internal sealed class OverlayWindow : Window
 
     public void Add(TranslatedBlock block)
     {
-        var (background, foreground, fontSize) = block.Appearance;
-        var bounds = block.Bounds;
-        var fit = TextFitter.Fit(block.Korean, bounds.Width, bounds.Height, block.MaxWidth, fontSize, Measure);
+        var (background, foreground, _) = block.Appearance;
+        var (x, y, fit) = block.Fit(Measure);
 
         var text = Label(block.Korean, fit.FontSize);
         text.Foreground = Brush(foreground);
         text.VerticalAlignment = VerticalAlignment.Center;
         text.TextAlignment = block.Centred ? TextAlignment.Center : TextAlignment.Left;
-        Place(new Border { Background = Brush(background), Child = text, Width = fit.Width, Height = fit.Height }, bounds.X, bounds.Y);
-        _blocks.Add((block, new Rect(bounds.X, bounds.Y, fit.Width, fit.Height)));
+        Place(new Border { Background = Brush(background), Child = text, Width = fit.Width, Height = fit.Height }, x, y);
+        _blocks.Add((block, new Rect(x, y, fit.Width, fit.Height)));
     }
 
     public void SetStatus(string? message)

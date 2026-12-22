@@ -52,16 +52,42 @@ public sealed class OcrEngine : IDisposable
             if (korean[k].Confidence >= KoreanAccept && Scripts.Count(korean[k].Text, Script.Hangul) > 0)
                 results[doubtful[k]] = korean[k];
 
-        var lines = new List<TextLine>();
-        for (int i = 0; i < boxes.Count; i++)
-        {
-            var r = results[i];
-            if (r.Text.Length == 0 || r.Confidence < MinimumConfidence) continue;
-            // A scrap of text in a long, mostly unread box is an icon, a picture or an unsupported language.
-            if (r.MaxGap > 3) continue;
-            lines.Add(new TextLine(r.Text, r.Confidence, boxes[i], Scripts.Dominant(r.Text)));
-        }
+        var lines = boxes.Zip(results, Split).SelectMany(l => l)
+            .Where(l => l.Text.Length > 0 && l.Confidence >= MinimumConfidence).ToList();
         return new OcrResult(lines, boxes.Count, detectTime, clock.Elapsed);
+    }
+
+    /// <summary>
+    /// The detector joins labels standing side by side, such as tabs. This is the distance between neighbouring
+    /// characters, in line heights, from which they are separate labels.
+    /// </summary>
+    private static float LabelGap(Recognition line)
+    {
+        var glyphs = line.Glyphs;
+        if (glyphs.Count < 4 || !Scripts.IsCjk(Scripts.Dominant(line.Text))) return 1.65f;
+        // Chinese and Japanese characters are evenly spaced, and a full-width space leaves a gap of exactly two.
+        var pitches = glyphs.Zip(glyphs.Skip(1), (a, b) => b.Position - a.Position).Order().ToList();
+        return pitches[pitches.Count / 2] * 2.4f;
+    }
+
+    private static IEnumerable<TextLine> Split(PixelRect box, Recognition line)
+    {
+        var glyphs = line.Glyphs;
+        float labelGap = LabelGap(line);
+        for (int start = 0, i = 1; i <= glyphs.Count; i++)
+        {
+            if (i < glyphs.Count && glyphs[i].Position - glyphs[i - 1].Position < labelGap) continue;
+            var part = new Recognition([.. glyphs.Skip(start).Take(i - start)], line.Width);
+            // The box ends half a line height beyond the outer glyph centres, or at the original edge if that is closer.
+            var bounds = PixelRect.FromEdges(
+                box.X + (int)(Math.Max(0, glyphs[start].Position - 0.5) * box.Height),
+                box.Y,
+                Math.Min(box.Right, box.X + (int)Math.Ceiling((glyphs[i - 1].Position + 0.5) * box.Height)),
+                box.Bottom);
+            if (start == 0 && i == glyphs.Count && line.MaxGap < labelGap) bounds = box;
+            yield return new TextLine(part.Text, part.Confidence, bounds, Scripts.Dominant(part.Text));
+            start = i;
+        }
     }
 
     public void Dispose()
