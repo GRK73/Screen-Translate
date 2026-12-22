@@ -268,10 +268,10 @@ public sealed class LiveTranslation
         var known = old.Find(e => e.Block.Text == block.Text && e.Block.Bounds.IsNear(block.Bounds, 4));
         if (known is not null && !areas.Exists(a => a.Overlaps(block.Bounds))) return known;
         var appearance = Appearance.Sample(_snapshot, block);
-        double centre = Appearance.Centre(_snapshot, block, appearance);
-        if (known is not null && known.Appearance.IsNear(appearance) && Math.Abs(known.Centre - centre) < 1) return known;
+        var letters = appearance.Locate(_snapshot, block);
+        if (known is not null && known.Appearance.IsNear(appearance) && known.Letters.IsNear(letters)) return known;
         bool centred = Surroundings.IsCentred(_snapshot, block, appearance.Background);
-        return new Entry(block, Surroundings.WithTails(_snapshot, block, appearance.Background), centre, appearance, centred,
+        return new Entry(block, Surroundings.WithTails(_snapshot, block, appearance.Background), letters, appearance, centred,
             new InkProbe(_snapshot, block, appearance.Foreground), _glossary.Find(block.Text), _cache.ContainsKey(block.Text),
             Surroundings.FreeSpace(_snapshot, block, appearance.Background, centred, -1),
             Surroundings.FreeSpace(_snapshot, block, appearance.Background, centred, 1),
@@ -304,7 +304,7 @@ public sealed class LiveTranslation
         // The screen may have moved on while this was being read or translated.
         if (!entry.Ink.IsStillThere(Frame.Pixels)) return;
         var previous = entry.Shown;
-        entry.Shown = new TranslatedBlock(text, korean, isComplete, entry.Cover, entry.Centre, entry.Centred,
+        entry.Shown = new TranslatedBlock(text, korean, isComplete, entry.Cover, entry.Letters, entry.Centred,
             entry.FreeLeft, entry.FreeRight, entry.FreeVertical, entry.Appearance,
             entry.Fixed is not null ? TranslationSource.Glossary : entry.IsFromCache ? TranslationSource.Cache : TranslationSource.Model);
         _firstShown ??= _clock.Elapsed;
@@ -394,12 +394,12 @@ public sealed class LiveTranslation
         }
     }
 
-    private sealed class Entry(TextBlock block, PixelRect cover, double centre, Appearance appearance, bool centred, InkProbe ink, string? fixedText, bool isFromCache, int freeLeft, int freeRight, int freeVertical)
+    private sealed class Entry(TextBlock block, PixelRect cover, LetterPosition letters, Appearance appearance, bool centred, InkProbe ink, string? fixedText, bool isFromCache, int freeLeft, int freeRight, int freeVertical)
     {
         public TextBlock Block { get; } = block;
         /// <summary>What the translation has to hide.</summary>
         public PixelRect Cover { get; } = cover;
-        public double Centre { get; } = centre;
+        public LetterPosition Letters { get; } = letters;
         public Appearance Appearance { get; } = appearance;
         public bool Centred { get; } = centred;
         public InkProbe Ink { get; } = ink;

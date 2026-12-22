@@ -90,35 +90,52 @@ public class LayoutTests
         Assert.False(Surroundings.IsCentred(image, Block(new(70, 10, 180, 20), new(50, 34, 200, 20)), white));
     }
 
+    // Original letters from 106 to 194 in a box from 100 to 200, with 30 pixels free on the left and 60 on the right.
+    private static TranslatedBlock Translated(string korean, bool centred) =>
+        new("text", korean, true, new PixelRect(100, 10, 100, 20), new LetterPosition(106, 194, 18), centred, 30, 60, 0,
+            new Appearance(new Rgb(0, 0, 0), new Rgb(255, 255, 255), 10), TranslationSource.Model);
+
     [Fact]
     public void CentredTextGrowsToBothSides()
     {
-        var look = new Appearance(new Rgb(0, 0, 0), new Rgb(255, 255, 255), 14);
-        var block = new TranslatedBlock("text", "가나다라마바사아자차", true, new PixelRect(100, 10, 100, 20), 19, true, 30, 60, 0, look, TranslationSource.Model);
-        var (x, _, _, fit) = block.Fit(Measure, 0);
-        Assert.Equal((80, 140), (x, fit.Width));
-        Assert.Equal(100, (block with { Centred = false }).Fit(Measure, 0).X);
+        var place = Translated("가나다라마바사아자차카타", true).Place(Measure, default);
+        Assert.Equal((90, 120), (place.TextX, place.TextWidth));
+        Assert.Equal((90, 120), (place.X, place.Width));
     }
 
     [Fact]
-    public void KoreanLettersAreLevelWithTheOriginal()
+    public void KoreanLettersStartWhereTheOriginalOnesDo()
     {
-        var look = new Appearance(new Rgb(0, 0, 0), new Rgb(255, 255, 255), 10);
-        var block = new TranslatedBlock("text", "파일", true, new PixelRect(100, 10, 100, 20), 18, false, 0, 0, 0, look, TranslationSource.Model);
-        // A line is 13 high; its letters are 1 pixel below its middle, so they end up at 18.
-        Assert.Equal(18 - 1 - 6.5, block.Fit(Measure, 0.1).TextY, 6);
+        // The font leaves 1 pixel before a letter.
+        var letters = new KoreanLetters(0, 0.1);
+        var place = Translated("파일", false).Place(Measure, letters);
+        Assert.Equal((105, 100, 100), (place.TextX, place.X, place.Width));
+
+        // Grows to the right first: 95 + 60 pixels, then to the left.
+        Assert.Equal(105, Translated("가나다라마바사아자차카타파하", false).Place(Measure, letters).TextX);
+        place = Translated("가나다라마바사아자차카타파하가나다", false).Place(Measure, letters);
+        Assert.Equal(260, place.TextX + place.TextWidth);
+        Assert.Equal(90, place.TextX);
+        Assert.Equal((90, 170), (place.X, place.Width));
     }
+
+    [Fact]
+    public void KoreanLettersAreLevelWithTheOriginal() =>
+        // A line is 13 high; its letters are 1 pixel below its middle, so they end up at 18.
+        Assert.Equal(18 - 1 - 6.5, Translated("파일", false).Place(Measure, new KoreanLetters(0.1, 0)).TextY, 6);
 
     [Theory]
     [InlineData("Hope", 30, 43)]   // capitals from 30 to 40, the tail of the p down to 43
     [InlineData("Hold", 30, 40)]
-    public void TheCentreIsHalfwayUpACapital(string word, int top, int bottom)
+    public void FindsTheLettersInTheBox(string word, int top, int bottom)
     {
         var image = Fill(200, 100, new Rgb(255, 255, 255));
         Paint(image, PixelRect.FromEdges(60, top, 62, 40), new Rgb(0, 0, 0));
-        Paint(image, PixelRect.FromEdges(70, 33, 72, bottom), new Rgb(0, 0, 0));
+        Paint(image, PixelRect.FromEdges(140, 33, 142, bottom), new Rgb(0, 0, 0));
         var line = new TextLine(word, 1, PixelRect.FromEdges(50, 24, 150, 46), Script.Latin);
-        Assert.Equal(35, Appearance.Centre(image, new TextBlock(word, [line], line.Bounds, line.Script), new Appearance(new Rgb(255, 255, 255), new Rgb(0, 0, 0), 14)), 0.5);
+        var letters = new Appearance(new Rgb(255, 255, 255), new Rgb(0, 0, 0), 14).Locate(image, new TextBlock(word, [line], line.Bounds, line.Script));
+        Assert.Equal((60, 142), (letters.Left, letters.Right));
+        Assert.Equal(35, letters.Middle, 0.5);
     }
 
     private static TextBlock Block(params PixelRect[] lines) =>

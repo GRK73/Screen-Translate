@@ -10,6 +10,12 @@ public readonly record struct Rgb(byte R, byte G, byte B)
         Math.Abs(R - o.R) <= tolerance && Math.Abs(G - o.G) <= tolerance && Math.Abs(B - o.B) <= tolerance;
 }
 
+/// <param name="Middle">Halfway up a capital letter, or the middle of a full-width character.</param>
+public readonly record struct LetterPosition(double Left, double Right, double Middle)
+{
+    public bool IsNear(LetterPosition o) => Math.Abs(Left - o.Left) < 1 && Math.Abs(Right - o.Right) < 1 && Math.Abs(Middle - o.Middle) < 1;
+}
+
 /// <summary>Colours and font size of the original text, so the translation can blend in.</summary>
 public readonly record struct Appearance(Rgb Background, Rgb Foreground, double FontSize)
 {
@@ -81,18 +87,30 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
         return new Rgb((byte)(r / n), (byte)(g / n), (byte)(b / n));
     }
 
-    /// <summary>
-    /// Vertical position of the middle of the text: halfway up a capital letter, or the middle of a full-width
-    /// character. The detected box is no guide, it is not equally far from the text above and below.
-    /// </summary>
-    public static double Centre(ScreenImage image, TextBlock block, Appearance appearance)
+    /// <summary>Derives the font size from the inked rows and from which parts of the em box the text can reach.</summary>
+    private static double FontSizeOf(ScreenImage image, TextLine line, Rgb background, double contrast)
     {
-        var (background, foreground, _) = appearance;
+        var rect = line.Bounds;
+        var (top, bottom) = InkedRows(image, rect, background, contrast);
+        return top < 0 ? rect.Height * 0.68 : Math.Clamp((bottom - top) / EmShare(line), rect.Height * 0.5, rect.Height * 1.0);
+    }
+
+    /// <summary>Finds the letters inside the detected box, which is not equally far from them on all sides.</summary>
+    public LetterPosition Locate(ScreenImage image, TextBlock block)
+    {
+        var (background, foreground, _) = this;
         int r = foreground.R - background.R, g = foreground.G - background.G, b = foreground.B - background.B;
         double contrast = Math.Sqrt(r * r + g * g + b * b);
-        return block.Lines.Count == 1 ? Of(block.Lines[0]) : (Of(block.Lines[0]) + Of(block.Lines[^1])) / 2;
+        int left = int.MaxValue, right = 0;
+        foreach (var line in block.Lines)
+        {
+            var (first, last) = InkedColumns(image, line.Bounds, background, contrast);
+            (left, right) = (Math.Min(left, first), Math.Max(right, last));
+        }
+        double middle = Middle(block.Lines[0]);
+        return new LetterPosition(left, right, block.Lines.Count == 1 ? middle : (middle + Middle(block.Lines[^1])) / 2);
 
-        double Of(TextLine line)
+        double Middle(TextLine line)
         {
             var rect = Surroundings.WithTails(image, line.Bounds, line.Bounds.Height, background);
             var (top, bottom) = InkedRows(image, rect, background, contrast);
@@ -104,12 +122,25 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
         }
     }
 
-    /// <summary>Derives the font size from the inked rows and from which parts of the em box the text can reach.</summary>
-    private static double FontSizeOf(ScreenImage image, TextLine line, Rgb background, double contrast)
+    /// <summary>First column with text and the column after the last one, or the whole width.</summary>
+    private static (int Left, int Right) InkedColumns(ScreenImage image, PixelRect rect, Rgb background, double contrast)
     {
-        var rect = line.Bounds;
-        var (top, bottom) = InkedRows(image, rect, background, contrast);
-        return top < 0 ? rect.Height * 0.68 : Math.Clamp((bottom - top) / EmShare(line), rect.Height * 0.5, rect.Height * 1.0);
+        double threshold = contrast * contrast * 0.16;
+        var pixels = MemoryMarshal.Cast<byte, uint>(image.Pixels.AsSpan());
+        int left = rect.X, right = rect.Right;
+        while (left < right && !HasText(pixels, left)) left++;
+        if (left == right) return (rect.X, rect.Right);
+        while (!HasText(pixels, right - 1)) right--;
+        return (left, right);
+
+        bool HasText(ReadOnlySpan<uint> pixels, int x)
+        {
+            int ink = 0;
+            for (int y = rect.Y; y < rect.Bottom; y++)
+                if (SquaredDistance(pixels[y * image.Width + x], background) > threshold) ink++;
+            // A column of full height is the edge of something, not text.
+            return ink > 0 && ink <= rect.Height * 0.9;
+        }
     }
 
     /// <summary>First row with text and the row after the last one, or -1.</summary>

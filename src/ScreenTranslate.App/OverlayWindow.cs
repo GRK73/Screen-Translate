@@ -19,8 +19,7 @@ internal sealed class OverlayWindow : Window
 {
     private static readonly FontFamily Korean = new("Malgun Gothic, Segoe UI");
 
-    // The middle of Korean letters below the middle of their line, as a share of the font size. Depends on the font.
-    private static readonly double LetterDrop = MeasureLetterDrop();
+    private static readonly KoreanLetters Letters = MeasureLetters();
 
     private readonly PixelRect _monitor;
     private readonly Canvas _canvas = new();
@@ -105,17 +104,18 @@ internal sealed class OverlayWindow : Window
     private void Add(TranslatedBlock block)
     {
         var (background, foreground, _) = block.Appearance;
-        var (x, y, textY, fit) = block.Fit(Measure, LetterDrop);
+        var place = block.Place(Measure, Letters);
 
-        var text = Label(block.Korean, fit.FontSize);
+        var text = Label(block.Korean, place.FontSize);
         text.Foreground = Brush(foreground);
-        text.Width = fit.Width;
-        Canvas.SetTop(text, textY - y);
+        text.Width = place.TextWidth;
+        Canvas.SetLeft(text, place.TextX - place.X);
+        Canvas.SetTop(text, place.TextY - place.Y);
         text.TextAlignment = block.Centred ? TextAlignment.Center : TextAlignment.Left;
-        var label = new Canvas { Background = Brush(background), Width = fit.Width, Height = fit.Height };
+        var label = new Canvas { Background = Brush(background), Width = place.Width, Height = place.Height };
         label.Children.Add(text);
-        Place(label, x, y);
-        _blocks.Add((block, new Rect(x, y, fit.Width, fit.Height), label));
+        Place(label, place.X, place.Y);
+        _blocks.Add((block, new Rect(place.X, place.Y, place.Width, place.Height), label));
     }
 
     private void Remove(TranslatedBlock block)
@@ -162,7 +162,7 @@ internal sealed class OverlayWindow : Window
         text.Foreground = Brushes.White;
         var border = new Border
         {
-            Background = new SolidColorBrush(colour), CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 5, 9, 6),
+            Background = new SolidColorBrush(colour), CornerRadius = new CornerRadius(5), Padding = new Thickness(11, 5, 11, 6),
             MaxWidth = 700, Child = text, Visibility = Visibility.Collapsed,
         };
         _canvas.Children.Add(border);
@@ -178,7 +178,7 @@ internal sealed class OverlayWindow : Window
 
     private static TextBlock Label(string text, double fontSize) => new()
     {
-        Text = text, FontFamily = Korean, FontSize = fontSize, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(2, 0, 2, 0),
+        Text = text, FontFamily = Korean, FontSize = fontSize, TextWrapping = TextWrapping.Wrap,
     };
 
     private static TextSize Measure(string text, double fontSize, double maxWidth)
@@ -188,13 +188,13 @@ internal sealed class OverlayWindow : Window
         return new TextSize(label.DesiredSize.Width, label.DesiredSize.Height);
     }
 
-    private static double MeasureLetterDrop()
+    private static KoreanLetters MeasureLetters()
     {
         const double size = 100;
         var text = new FormattedText("한글", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface(Korean, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, Brushes.Black, 1);
         var letters = text.BuildGeometry(new Point()).Bounds;
-        return (letters.Top + letters.Bottom - text.Height) / 2 / size;
+        return new KoreanLetters((letters.Top + letters.Bottom - text.Height) / 2 / size, letters.Left / size);
     }
 
     private static SolidColorBrush Brush(Rgb c) => new(Color.FromRgb(c.R, c.G, c.B));

@@ -10,30 +10,41 @@ namespace ScreenTranslate.Core;
 public enum TranslationSource { Glossary, Cache, Model }
 
 /// <param name="IsComplete">False while the model is still writing the translation.</param>
-/// <param name="Centre">Vertical position of the middle of the original letters, which is not the middle of the bounds.</param>
 /// <param name="FreeRight">Plain background to the right that a longer translation may use, in pixels.</param>
 /// <param name="FreeLeft">The same on the left, for labels with no room on the right.</param>
 /// <param name="FreeVertical">Plain background both above and below that a second line may use.</param>
 public sealed record TranslatedBlock(
-    string Original, string Korean, bool IsComplete, PixelRect Bounds, double Centre, bool Centred,
+    string Original, string Korean, bool IsComplete, PixelRect Bounds, LetterPosition Letters, bool Centred,
     int FreeLeft, int FreeRight, int FreeVertical, Appearance Appearance, TranslationSource Source)
 {
     /// <summary>
-    /// Position, size and font size for the translation, relative to the captured image. TextY is where its first
-    /// line begins so that its letters are level with the original ones.
+    /// Places the translation so that its letters are level with the original ones and start, or are centred,
+    /// at the same position.
     /// </summary>
-    /// <param name="drop">How far the middle of Korean letters lies below the middle of their line, as a share of the font size.</param>
-    public (double X, double Y, double TextY, FittedText Text) Fit(MeasureText measure, double drop)
+    public PlacedText Place(MeasureText measure, KoreanLetters letters)
     {
-        // Centred text grows equally to both sides.
+        double size = Appearance.FontSize, centre = (Letters.Left + Letters.Right) / 2, start = Letters.Left - letters.Indent * size;
+        // The box around the original letters, and what may be added to it. Centred text grows equally to both sides.
+        double width = Centred ? 2 * Math.Min(centre - Bounds.X, Bounds.Right - centre) : Bounds.Right - start;
         int free = Centred ? 2 * Math.Min(FreeLeft, FreeRight) : FreeLeft + FreeRight;
-        var fit = TextFitter.Fit(Korean, Bounds.Width, Bounds.Height,
-            Bounds.Width + free, Bounds.Height + 2 * FreeVertical, Appearance.FontSize, measure);
-        double extra = fit.Width - Bounds.Width, left = Centred ? extra / 2 : Math.Max(0, extra - FreeRight);
-        double textHeight = measure(Korean, fit.FontSize, fit.Width).Height;
-        return (Bounds.X - left, Bounds.Y - (fit.Height - Bounds.Height) / 2, Centre - textHeight / 2 - drop * fit.FontSize, fit);
+        var fit = TextFitter.Fit(Korean, width, Bounds.Height, width + free, Bounds.Height + 2 * FreeVertical, size, measure);
+
+        double textX = Centred ? centre - fit.Width / 2 : start - Math.Max(0, fit.Width - width - FreeRight);
+        double textY = Letters.Middle - measure(Korean, fit.FontSize, fit.Width).Height / 2 - letters.Drop * fit.FontSize;
+        double x = Math.Min(Bounds.X, textX);
+        return new PlacedText(x, Bounds.Y - (fit.Height - Bounds.Height) / 2, Math.Max(Bounds.Right, textX + fit.Width) - x, fit.Height,
+            textX, textY, fit.Width, fit.FontSize);
     }
 }
+
+/// <summary>The background that hides the original and the text on it, relative to the captured image.</summary>
+public readonly record struct PlacedText(
+    double X, double Y, double Width, double Height, double TextX, double TextY, double TextWidth, double FontSize);
+
+/// <summary>Where a font draws Korean letters, as a share of the font size.</summary>
+/// <param name="Drop">Distance of the middle of the letters below the middle of their line.</param>
+/// <param name="Indent">Distance of a letter from the start of its line.</param>
+public readonly record struct KoreanLetters(double Drop, double Indent);
 
 /// <summary>A block to take away, to show, or to show in place of another. Called on a worker thread.</summary>
 public delegate void BlockChange(TranslatedBlock? old, TranslatedBlock? now);

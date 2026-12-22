@@ -34,7 +34,7 @@ using var typeface = SKFontManager.Default.MatchCharacter('한');
 using var sample = new SKFont(typeface, 100);
 sample.MeasureText("한글", out var letters);
 // Lines are 1.33 em high with the baseline at 1.03 em.
-double drop = 1.03 + letters.MidY / 100 - 1.33 / 2;
+var korean = new KoreanLetters(1.03 + letters.MidY / 100 - 1.33 / 2, letters.Left / 100);
 var stats = await engine.TranslateAsync(image, block =>
 {
     Console.WriteLine($"[{block.Source,-8}] {block.Original}\n        => {block.Korean}");
@@ -50,16 +50,16 @@ return 0;
 void Draw(TranslatedBlock block)
 {
     var (background, foreground, _) = block.Appearance;
-    var (left, top, textTop, fit) = block.Fit(Measure, drop);
+    var place = block.Place(Measure, korean);
     using var fill = new SKPaint { Color = new SKColor(background.R, background.G, background.B) };
     using var ink = new SKPaint { Color = new SKColor(foreground.R, foreground.G, foreground.B), IsAntialias = true };
-    using var font = new SKFont(typeface, (float)fit.FontSize);
-    canvas.DrawRect((float)left, (float)top, (float)fit.Width, (float)fit.Height, fill);
-    var lines = Wrap(block.Korean, font, fit.Width);
-    float step = (float)fit.FontSize * 1.33f, y = (float)textTop + (float)fit.FontSize * 1.03f;
+    using var font = new SKFont(typeface, (float)place.FontSize);
+    canvas.DrawRect((float)place.X, (float)place.Y, (float)place.Width, (float)place.Height, fill);
+    var lines = Wrap(block.Korean, font, place.TextWidth);
+    float step = (float)place.FontSize * 1.33f, y = (float)place.TextY + (float)place.FontSize * 1.03f;
     foreach (var line in lines)
     {
-        float x = block.Centred ? (float)left + ((float)fit.Width - font.MeasureText(line)) / 2 : (float)left + 3;
+        float x = (float)place.TextX + (block.Centred ? ((float)place.TextWidth - font.MeasureText(line)) / 2 : 0);
         canvas.DrawText(line, x, y, SKTextAlign.Left, font, ink);
         y += step;
     }
@@ -69,7 +69,7 @@ TextSize Measure(string text, double size, double maxWidth)
 {
     using var font = new SKFont(typeface, (float)size);
     var lines = Wrap(text, font, maxWidth);
-    return new TextSize(lines.Max(l => font.MeasureText(l)) + 6, lines.Count * size * 1.33);
+    return new TextSize(lines.Max(l => font.MeasureText(l)), lines.Count * size * 1.33);
 }
 
 static List<string> Wrap(string text, SKFont font, double maxWidth)
@@ -79,7 +79,7 @@ static List<string> Wrap(string text, SKFont font, double maxWidth)
     foreach (var word in text.Split(' '))
     {
         string candidate = current.Length == 0 ? word : current + " " + word;
-        if (current.Length > 0 && font.MeasureText(candidate) + 6 > maxWidth)
+        if (current.Length > 0 && font.MeasureText(candidate) > maxWidth)
         {
             lines.Add(current);
             current = word;
