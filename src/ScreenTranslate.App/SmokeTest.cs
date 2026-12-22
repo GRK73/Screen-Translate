@@ -45,6 +45,7 @@ internal static class SmokeTest
             await session.FreezeAsync();
             await Task.Delay(1000);
             Save(ScreenCapture.Capture(monitor), result);
+            foreach (var block in session.Shown) Log.Write($"{(block.Centred ? "Centred" : "Left")} {block.Bounds.X},{block.Bounds.Y}: {block.Original} => {block.Korean}");
             await session.CloseAsync();
             Log.Write($"Monitor {monitor}");
             if (stats is { FromModel: > 0 })

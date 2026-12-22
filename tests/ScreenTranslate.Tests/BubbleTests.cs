@@ -14,15 +14,18 @@ namespace ScreenTranslate.Tests;
 public class BubbleTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData(1)]
-    [InlineData(1.5)]
-    [InlineData(2)]
-    public void OnlyLabelsAndHeadingsAreCentred(double scale)
+    [InlineData(1, 0)]
+    [InlineData(1, 3)]   // the detected box may be higher than the line
+    [InlineData(1.5, 0)]
+    [InlineData(1.5, 3)]
+    [InlineData(2, 0)]
+    [InlineData(2, 3)]
+    public void OnlyLabelsAndHeadingsAreCentred(double scale, int higher)
     {
         var image = Load(scale);
-        var blocks = Blocks(scale);
+        var blocks = Blocks(scale, higher);
         var wrong = blocks.Where(b => IsCentred(image, b.Block) != b.Centred).Select(b => $"{b.Block.Text}: should {(b.Centred ? "" : "not ")}be centred").ToList();
-        output.WriteLine($"{scale:P0}: {blocks.Count - wrong.Count} of {blocks.Count} right, {MicrosecondsPerScreen(image, blocks):F0} µs for all of them");
+        output.WriteLine($"{scale:P0} +{higher}: {blocks.Count - wrong.Count} of {blocks.Count} right, {MicrosecondsPerScreen(image, blocks):F0} µs for all of them");
         wrong.ForEach(output.WriteLine);
     }
 
@@ -49,7 +52,7 @@ public class BubbleTests(ITestOutputHelper output)
         return new ScreenImage(scaled.Width, scaled.Height, scaled.Bytes);
     }
 
-    internal static List<(bool Centred, TextBlock Block)> Blocks(double scale) =>
+    internal static List<(bool Centred, TextBlock Block)> Blocks(double scale, int higher = 0) =>
         [.. File.ReadLines(Path.Combine(AppContext.BaseDirectory, "assets", "bubbles.tsv")).Select(row =>
         {
             var fields = row.Split('\t');
@@ -57,7 +60,7 @@ public class BubbleTests(ITestOutputHelper output)
             {
                 var parts = field.Split(' ', 5);
                 var edges = parts.Take(4).Select(p => (int)(int.Parse(p) * scale)).ToArray();
-                return new TextLine(parts[4], 1, PixelRect.FromEdges(edges[0], edges[1], edges[2], edges[3]), Scripts.Dominant(parts[4]));
+                return new TextLine(parts[4], 1, PixelRect.FromEdges(edges[0], edges[1] - (int)(higher * scale), edges[2], edges[3] + (int)(higher * scale)), Scripts.Dominant(parts[4]));
             }).ToList();
             string text = string.Join(' ', lines.Select(l => l.Text));
             return (fields[0] == "centred", new TextBlock(text, lines, lines.Select(l => l.Bounds).Aggregate((a, b) => a.Union(b)), Scripts.Dominant(text)));
