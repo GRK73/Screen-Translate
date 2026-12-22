@@ -268,7 +268,7 @@ public sealed class LiveTranslation
         var known = old.Find(e => e.Block.Text == block.Text && e.Block.Bounds.IsNear(block.Bounds, 4));
         if (known is not null && !areas.Exists(a => a.Overlaps(block.Bounds))) return known;
         var appearance = Appearance.Sample(_snapshot, block);
-        double centre = Appearance.Centre(_snapshot, block, appearance.Background);
+        double centre = Appearance.Centre(_snapshot, block, appearance);
         if (known is not null && known.Appearance.IsNear(appearance) && Math.Abs(known.Centre - centre) < 1) return known;
         bool centred = Surroundings.IsCentred(_snapshot, block, appearance.Background);
         return new Entry(block, Surroundings.WithTails(_snapshot, block, appearance.Background), centre, appearance, centred,

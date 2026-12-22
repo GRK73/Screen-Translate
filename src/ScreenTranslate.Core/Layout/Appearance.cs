@@ -85,14 +85,16 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
     /// Vertical position of the middle of the text: halfway up a capital letter, or the middle of a full-width
     /// character. The detected box is no guide, it is not equally far from the text above and below.
     /// </summary>
-    public static double Centre(ScreenImage image, TextBlock block, Rgb background)
+    public static double Centre(ScreenImage image, TextBlock block, Appearance appearance)
     {
-        return (Of(block.Lines[0]) + Of(block.Lines[^1])) / 2;
+        var (background, foreground, _) = appearance;
+        int r = foreground.R - background.R, g = foreground.G - background.G, b = foreground.B - background.B;
+        double contrast = Math.Sqrt(r * r + g * g + b * b);
+        return block.Lines.Count == 1 ? Of(block.Lines[0]) : (Of(block.Lines[0]) + Of(block.Lines[^1])) / 2;
 
         double Of(TextLine line)
         {
             var rect = Surroundings.WithTails(image, line.Bounds, line.Bounds.Height, background);
-            FarthestColour(image, rect, background, out double contrast);
             var (top, bottom) = InkedRows(image, rect, background, contrast);
             if (top < 0) return rect.CenterY;
             if (line.Script != Script.Latin) return (top + bottom) / 2.0;
@@ -113,19 +115,21 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
     /// <summary>First row with text and the row after the last one, or -1.</summary>
     private static (int Top, int Bottom) InkedRows(ScreenImage image, PixelRect rect, Rgb background, double contrast)
     {
-        int first = -1, last = -1;
         double threshold = contrast * contrast * 0.16;
-        for (int y = rect.Y; y < rect.Bottom; y++)
+        int top = rect.Y, bottom = rect.Bottom;
+        while (top < bottom && !HasText(top)) top++;
+        if (top == bottom) return (-1, -1);
+        while (!HasText(bottom - 1)) bottom--;
+        return (top, bottom);
+
+        bool HasText(int y)
         {
             int ink = 0;
             foreach (uint pixel in Row(image, rect, y))
                 if (SquaredDistance(pixel, background) > threshold) ink++;
             // A full-width row is a border or underline, not text.
-            if (ink == 0 || ink > rect.Width * 0.9) continue;
-            if (first < 0) first = y;
-            last = y;
+            return ink > 0 && ink <= rect.Width * 0.9;
         }
-        return (first, last + 1);
     }
 
     private static double EmShare(TextLine line)

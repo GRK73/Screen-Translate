@@ -118,7 +118,7 @@ public class LayoutTests
         Paint(image, PixelRect.FromEdges(60, top, 62, 40), new Rgb(0, 0, 0));
         Paint(image, PixelRect.FromEdges(70, 33, 72, bottom), new Rgb(0, 0, 0));
         var line = new TextLine(word, 1, PixelRect.FromEdges(50, 24, 150, 46), Script.Latin);
-        Assert.Equal(35, Appearance.Centre(image, new TextBlock(word, [line], line.Bounds, line.Script), new Rgb(255, 255, 255)), 0.5);
+        Assert.Equal(35, Appearance.Centre(image, new TextBlock(word, [line], line.Bounds, line.Script), new Appearance(new Rgb(255, 255, 255), new Rgb(0, 0, 0), 14)), 0.5);
     }
 
     private static TextBlock Block(params PixelRect[] lines) =>
