@@ -74,7 +74,7 @@ internal static class SmokeTest
         var text = new TextBlock
         {
             Text = "Save changes", FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 300, 0, 0),
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(890, 158, 0, 0),
         };
         var grid = new Grid();
         grid.Children.Add(picture);

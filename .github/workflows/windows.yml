@@ -34,19 +34,21 @@ jobs:
           path: publish/ScreenTranslate
 
       - name: Unit and OCR tests
-        run: dotnet test tests/ScreenTranslate.Tests -c Release
+        run: dotnet test tests/ScreenTranslate.Tests -c Release --logger "console;verbosity=detailed"
         env:
           SCREEN_TRANSLATE_MODELS: ${{ github.workspace }}\models
 
       - name: Translate a real desktop
         shell: pwsh
         run: |
-          $app = Start-Process publish/ScreenTranslate/ScreenTranslate.exe -PassThru -ArgumentList `
-            '--smoke', 'tests/ScreenTranslate.Tests/assets/screen.png', 'smoke.png', 'models'
-          if (-not $app.WaitForExit(600000)) { $app.Kill(); $timedOut = $true }
-          Get-Content "$env:LOCALAPPDATA/ScreenTranslate/log.txt" -Encoding utf8 | Where-Object { $_ -notmatch "llama_model_loader|print_info|control token" }
-          if ($timedOut) { throw 'The app did not finish in time.' }
-          if ($app.ExitCode -ne 0) { throw "The app exited with $($app.ExitCode)." }
+          foreach ($picture in 'screen', 'bubbles') {
+            $app = Start-Process publish/ScreenTranslate/ScreenTranslate.exe -PassThru -ArgumentList `
+              '--smoke', "tests/ScreenTranslate.Tests/assets/$picture.png", "smoke-$picture.png", 'models'
+            if (-not $app.WaitForExit(600000)) { $app.Kill(); $timedOut = $true }
+            Get-Content "$env:LOCALAPPDATA/ScreenTranslate/log.txt" -Encoding utf8 | Where-Object { $_ -notmatch "llama_model_loader|print_info|control token" }
+            if ($timedOut) { throw "The app did not finish $picture.png in time." }
+            if ($app.ExitCode -ne 0) { throw "The app exited with $($app.ExitCode) on $picture.png." }
+          }
 
       - name: Main window and hotkeys
         shell: pwsh
@@ -59,5 +61,5 @@ jobs:
         with:
           name: screenshots
           path: |
-            smoke.png
+            smoke-*.png
             shots
