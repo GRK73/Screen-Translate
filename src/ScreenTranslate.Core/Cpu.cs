@@ -28,35 +28,6 @@ public static partial class Cpu
     /// <summary>Numbers of threads worth trying: performance cores, all cores, all logical processors.</summary>
     public static IReadOnlyList<int> ThreadChoices { get; }
 
-    private static readonly Lock UrgentLock = new();
-    private static readonly ManualResetEventSlim NoUrgentWork = new(true);
-    private static int _urgent;
-
-    /// <summary>
-    /// Announces short work that should have the processor to itself, namely reading the screen. Translating on the
-    /// CPU pauses until the result is disposed, because two things computing on all cores slow each other down.
-    /// </summary>
-    public static IDisposable BeginUrgentWork()
-    {
-        lock (UrgentLock)
-            if (++_urgent == 1) NoUrgentWork.Reset();
-        return new UrgentWork();
-    }
-
-    public static void WaitForUrgentWork(CancellationToken cancellation) => NoUrgentWork.Wait(cancellation);
-
-    private sealed class UrgentWork : IDisposable
-    {
-        private int _disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            lock (UrgentLock)
-                if (--_urgent == 0) NoUrgentWork.Set();
-        }
-    }
-
     /// <summary>One entry per core: its efficiency class, higher is faster.</summary>
     private static List<int> WindowsCores()
     {

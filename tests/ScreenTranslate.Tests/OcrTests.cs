@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
 using ScreenTranslate.Core.Imaging;
 using ScreenTranslate.Core.Layout;
 using ScreenTranslate.Core.Models;
@@ -52,6 +54,28 @@ public sealed class OcrTests(OcrTests.Models models)
         Assert.Contains(blocks, b => b.StartsWith("The update failed") && b.EndsWith("free disk space."));
     }
 
+    /// <summary>The graphics card returns only the best characters; that addition works on any processor.</summary>
+    [Theory]
+    [InlineData(ModelCatalog.MainRecognizer)]
+    [InlineData(ModelCatalog.KoreanRecognizer)]
+    public void TheAddedOutputsPickTheBestCharacter(string name)
+    {
+        byte[] model = File.ReadAllBytes(Path.Combine(models.Folder, name, "inference.onnx"));
+        using var original = new InferenceSession(model);
+        string output = original.OutputNames[0];
+        using var extended = new InferenceSession(GpuDevice.WithBestCharacter(model, output));
+
+        var input = new DenseTensor<float>([2, 3, 48, 160]);
+        var random = new Random(1);
+        foreach (ref float value in input.Buffer.Span) value = random.NextSingle() * 2 - 1;
+        using var results = extended.Run([NamedOnnxValue.CreateFromTensor(extended.InputNames[0], input)], [output, GpuDevice.BestCharacter, GpuDevice.BestScore]);
+        var all = results[0].AsTensor<float>();
+        int characters = all.Dimensions[2];
+        var rows = all.ToArray().Chunk(characters).ToList();
+        Assert.Equal(rows.Select(r => (long)Array.IndexOf(r, r.Max())), results[1].AsEnumerable<long>());
+        Assert.Equal(rows.Select(r => r.Max()), results[2].AsEnumerable<float>());
+    }
+
     [Fact]
     public void StopsWhenCancelled()
     {
@@ -65,6 +89,7 @@ public sealed class OcrTests(OcrTests.Models models)
     public sealed class Models : IAsyncLifetime
     {
         public OcrEngine Engine { get; private set; } = null!;
+        public string Folder { get; private set; } = null!;
 
         public async Task InitializeAsync()
         {
@@ -72,6 +97,7 @@ public sealed class OcrTests(OcrTests.Models models)
                 ?? Path.Combine(Path.GetTempPath(), "screen-translate-models");
             await new ModelStore(folder, new HttpClient()).EnsureAsync(ModelCatalog.Ocr, null, default);
             Engine = new OcrEngine(folder);
+            Folder = folder;
         }
 
         public Task DisposeAsync()

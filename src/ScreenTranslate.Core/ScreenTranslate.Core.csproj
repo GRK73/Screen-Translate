@@ -6,6 +6,7 @@
   <ItemGroup>
     <PackageReference Include="LLamaSharp" Version="1.1.2" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.EP.WebGpu" Version="0.6.0" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>

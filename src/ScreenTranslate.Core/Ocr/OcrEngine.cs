@@ -25,13 +25,50 @@ public sealed class OcrEngine : IDisposable
     private readonly TextDetector _detector;
     private readonly TextRecognizer _main;
     private readonly TextRecognizer _korean;
+    private readonly ProcessorChoice _detecting = new(), _reading = new();
+    private bool _hasGpu;
 
-    public OcrEngine(string modelRoot)
+    // Read together on the GPU. Text close to the mouse comes first, so the first of these are shown early.
+    private const int LinesPerRound = 16;
+
+    /// <param name="useGpu">Whether a graphics card may be used where it is faster. <see cref="WarmUp"/> finds that out.</param>
+    public OcrEngine(string modelRoot, bool useGpu = false)
     {
-        _detector = new TextDetector(Path.Combine(modelRoot, ModelCatalog.Detector, "inference.onnx"));
-        _main = new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.MainRecognizer));
-        _korean = new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.KoreanRecognizer));
+        var gpu = useGpu ? GpuDevice.TryOpen() : null;
+        try
+        {
+            (_detector, _main, _korean) = Load(gpu);
+        }
+        catch (OnnxRuntimeException e) when (gpu is not null)
+        {
+            GpuFailure = e.Message;
+            gpu = null;
+            (_detector, _main, _korean) = Load(null);
+        }
+        _hasGpu = gpu is not null;
+        if (useGpu) GpuFailure ??= GpuDevice.Problem;
+
+        (TextDetector, TextRecognizer, TextRecognizer) Load(GpuDevice? device) => (
+            new TextDetector(Path.Combine(modelRoot, ModelCatalog.Detector, "inference.onnx"), device),
+            new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.MainRecognizer), device),
+            new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.KoreanRecognizer), device));
     }
+
+    /// <summary>For tests: use the GPU without asking whether it is faster.</summary>
+    internal bool AlwaysUseGpu { get; set; }
+
+    /// <summary>Why a graphics card that was there is not used, or null.</summary>
+    public string? GpuFailure { get; private set; }
+
+    public bool UsesGpu => _hasGpu;
+
+    /// <summary>Raised with the reason when reading stops using the graphics card, possibly on a background thread.</summary>
+    public event Action<string>? GpuGivenUp;
+
+    /// <summary>Expected times on each processor, for the log.</summary>
+    public string Describe() => !_hasGpu ? $"CPU, {LinesAtOnce} lines at once" + (GpuFailure is null ? "" : $" ({GpuFailure})") :
+        $"finding text {_detecting.Describe(Small.Width * Small.Height, Large.Width * Large.Height)}; " +
+        $"reading {_reading.Describe(SampleWidth, SampleWidth * ManyLines)}; {LinesAtOnce} lines at once on the CPU";
 
     internal static InferenceSession CreateSession(string model, int threads)
     {
@@ -44,34 +81,102 @@ public sealed class OcrEngine : IDisposable
     /// <summary>Lines read at the same time, chosen by speed.</summary>
     public int LinesAtOnce { get; private set; } = Cpu.PhysicalCores;
 
-    /// <summary>Runs everything once, because the first run of each model takes several times as long.</summary>
+    private static readonly (int Width, int Height) Small = (640, 384), Large = (1920, 1080);
+    private const int ManyLines = 32;
+    // A line of 400 x 24 pixels becomes 800 x 48 for the model.
+    private const int SampleWidth = 800;
+
+    /// <summary>
+    /// Runs everything once, because the first run of each model takes several times as long, and finds out what is
+    /// fastest on this computer.
+    /// </summary>
     public void WarmUp()
     {
-        var noise = new ScreenImage(640, 384, new byte[640 * 384 * 4]);
-        new Random(1).NextBytes(noise.Pixels);
-        _detector.Detect(noise);
+        ScreenImage small = Noise(Small.Width, Small.Height), large = Noise(Large.Width, Large.Height);
+        int next = 0;
+        _detector.Detect(small, 1, useGpu: false);
         foreach (var recognizer in new[] { _main, _korean })
         {
-            ReadLines(recognizer, Environment.ProcessorCount, 0);
-            recognizer.Recognize(noise, new PixelRect(0, 340, 300, 24), alone: true);
+            ReadLines(recognizer, Environment.ProcessorCount);
+            ReadOne(recognizer);
+        }
+        if (Cpu.ThreadChoices.Count > 1)
+        {
+            var times = Cpu.ThreadChoices.ToDictionary(t => t, _ => double.MaxValue);
+            for (int round = 0; round < 2; round++)
+                foreach (int threads in Cpu.ThreadChoices) times[threads] = Math.Min(times[threads], Time(() => ReadLines(_main, threads)));
+            LinesAtOnce = times.MinBy(t => t.Value).Key;
+        }
+        if (!_hasGpu) return;
+
+        try
+        {
+            var cpuDetecting = (Best(() => _detector.Detect(small, 1, false)), Best(() => _detector.Detect(large, 1, false)));
+            _detector.Detect(small, 1, true);
+            double gpuSmall = Best(() => _detector.Detect(small, 1, true));
+            if (gpuSmall > cpuDetecting.Item2 && !AlwaysUseGpu)
+            {
+                // Windows also offers a graphics card that is only imitated by the CPU.
+                GiveUpGpu($"the GPU took {gpuSmall:F0} ms for a small picture");
+                return;
+            }
+            _detector.Detect(large, 1, true);
+            _detecting.Set(
+                Cost.Through((Area(Small), cpuDetecting.Item1), (Area(Large), cpuDetecting.Item2)),
+                Cost.Through((Area(Small), gpuSmall), (Area(Large), Best(() => _detector.Detect(large, 1, true)))));
+
+            foreach (var recognizer in new[] { _main, _korean })
+            {
+                recognizer.RecognizeOnGpu(large, Lines(1));
+                recognizer.RecognizeOnGpu(large, Lines(LinesPerRound));
+            }
+            _reading.Set(
+                Cost.Through((SampleWidth, Best(() => ReadOne(_main))), (SampleWidth * ManyLines, Best(() => ReadLines(_main, LinesAtOnce)))),
+                Cost.Through((SampleWidth, Best(() => _main.RecognizeOnGpu(large, Lines(1)))), (SampleWidth * ManyLines, Best(() =>
+                {
+                    for (int i = 0; i < ManyLines; i += LinesPerRound) _main.RecognizeOnGpu(large, Lines(LinesPerRound));
+                }))));
+        }
+        catch (Exception e) when (e is OnnxRuntimeException)
+        {
+            GiveUpGpu(e.Message);
         }
 
-        if (Cpu.ThreadChoices.Count == 1) return;
-        var best = TimeSpan.MaxValue;
-        int offset = 1;
-        for (int round = 0; round < 2; round++)
-            foreach (int threads in Cpu.ThreadChoices)
-            {
-                long start = Stopwatch.GetTimestamp();
-                ReadLines(_main, threads, offset++);
-                var time = Stopwatch.GetElapsedTime(start);
-                if (time < best) (best, LinesAtOnce) = (time, threads);
-            }
+        void ReadLines(TextRecognizer recognizer, int threads) =>
+            Parallel.ForEach(Lines(ManyLines), new ParallelOptions { MaxDegreeOfParallelism = threads }, line => recognizer.Recognize(large, line, alone: false));
 
-        // Another offset gives other pixels, so that no line is remembered from before.
-        void ReadLines(TextRecognizer recognizer, int threads, int offset) =>
-            Parallel.For(0, Environment.ProcessorCount * 4, new ParallelOptions { MaxDegreeOfParallelism = threads },
-                i => recognizer.Recognize(noise, new PixelRect(offset, i * 5 % 350, 400, 24), alone: false));
+        void ReadOne(TextRecognizer recognizer) => recognizer.Recognize(large, Lines(1)[0], alone: true);
+
+        // Always other places, so that no line is remembered from before.
+        List<PixelRect> Lines(int count) =>
+            [.. Enumerable.Range(0, count).Select(_ => new PixelRect(next % 1500, next++ * 7 % 1050, SampleWidth / 2, 24))];
+
+        static double Best(Action action) => Math.Min(Time(action), Time(action));
+
+        static double Time(Action action)
+        {
+            long start = Stopwatch.GetTimestamp();
+            action();
+            return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
+
+        static double Area((int Width, int Height) size) => size.Width * size.Height;
+
+        static ScreenImage Noise(int width, int height)
+        {
+            var image = new ScreenImage(width, height, new byte[width * height * 4]);
+            new Random(1).NextBytes(image.Pixels);
+            return image;
+        }
+    }
+
+    private void GiveUpGpu(string reason)
+    {
+        GpuFailure = reason;
+        _hasGpu = false;
+        _detecting.GiveUpGpu();
+        _reading.GiveUpGpu();
+        GpuGivenUp?.Invoke(reason);
     }
 
     /// <param name="displayScale">Windows display scaling, 1.5 for 150 %.</param>
@@ -88,7 +193,8 @@ public sealed class OcrEngine : IDisposable
         try
         {
             var clock = Stopwatch.StartNew();
-            var boxes = _detector.Detect(image, displayScale, run);
+            using var urgent = UrgentWork.Cpu.Begin();
+            var boxes = Detect(image, displayScale, run, cancellation);
             var detectTime = clock.Elapsed;
             cancellation.ThrowIfCancellationRequested();
 
@@ -96,18 +202,46 @@ public sealed class OcrEngine : IDisposable
             var lines = new List<TextLine>[boxes.Count];
             var groups = Neighbours(boxes).ConvertAll(g => new Group(g, g.Count)).OrderBy(g => g.Boxes.Min(i => boxes[i].DistanceTo(focus))).ToList();
             var work = groups.SelectMany(g => g.Boxes.Select(i => (Group: g, Box: i)));
-            if (boxes.Count <= Math.Max(1, Cpu.PhysicalCores / 4))
-                foreach (var (group, box) in work) ReadLine(group, box, alone: true);
+            var left = work.ToList();
+            if (_hasGpu) left = ReadOnGpu(left);
+            if (left.Count <= Math.Max(1, Cpu.PhysicalCores / 4))
+                foreach (var (group, box) in left) Finish(group, box, ReadLine(image, boxes[box], alone: true, run));
             else
-                Parallel.ForEach(Partitioner.Create(work, EnumerablePartitionerOptions.NoBuffering),
+                Parallel.ForEach(Partitioner.Create(left, EnumerablePartitionerOptions.NoBuffering),
                     new ParallelOptions { MaxDegreeOfParallelism = LinesAtOnce, CancellationToken = cancellation },
-                    w => ReadLine(w.Group, w.Box, alone: false));
+                    w => Finish(w.Group, w.Box, ReadLine(image, boxes[w.Box], alone: false, run)));
             return new OcrResult([.. lines.SelectMany(l => l)], boxes.Count, detectTime, clock.Elapsed);
 
-            void ReadLine(Group group, int box, bool alone)
+            void Finish(Group group, int box, List<TextLine> result)
             {
-                lines[box] = this.ReadLine(image, boxes[box], alone, run);
+                lines[box] = result;
                 if (Interlocked.Decrement(ref group.Unread) == 0) onGroup?.Invoke([.. group.Boxes.SelectMany(i => lines[i])]);
+            }
+
+            // Returns what is left for the CPU: everything when that is faster, or the rest when the GPU fails.
+            List<(Group Group, int Box)> ReadOnGpu(List<(Group Group, int Box)> work)
+            {
+                double units = _main.UnreadWidth(image, boxes);
+                if (!AlwaysUseGpu && !_reading.UseGpu(units, Environment.TickCount64)) return work;
+                using var urgent = UrgentWork.Gpu.Begin();
+                long start = Stopwatch.GetTimestamp();
+                int done = 0;
+                try
+                {
+                    foreach (var round in work.Chunk(LinesPerRound))
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        var results = ReadLinesOnGpu(image, [.. round.Select(w => boxes[w.Box])], run);
+                        for (int i = 0; i < round.Length; i++) Finish(round[i].Group, round[i].Box, results[i]);
+                        done += round.Length;
+                    }
+                    _reading.Report(units, Stopwatch.GetElapsedTime(start).TotalMilliseconds, Environment.TickCount64);
+                }
+                catch (OnnxRuntimeException e) when (!cancellation.IsCancellationRequested)
+                {
+                    GiveUpGpu(e.Message);
+                }
+                return work[done..];
             }
         }
         catch (Exception e) when (cancellation.IsCancellationRequested && e is OnnxRuntimeException or AggregateException)
@@ -116,15 +250,47 @@ public sealed class OcrEngine : IDisposable
         }
     }
 
+    private List<PixelRect> Detect(ScreenImage image, double displayScale, RunOptions run, CancellationToken cancellation)
+    {
+        double units = image.Width * image.Height / Math.Pow(Math.Max(1, displayScale), 2);
+        if (!_hasGpu || !AlwaysUseGpu && !_detecting.UseGpu(units, Environment.TickCount64)) return _detector.Detect(image, displayScale, false, run);
+        try
+        {
+            using var urgent = UrgentWork.Gpu.Begin();
+            long start = Stopwatch.GetTimestamp();
+            var boxes = _detector.Detect(image, displayScale, true, run);
+            _detecting.Report(units, Stopwatch.GetElapsedTime(start).TotalMilliseconds, Environment.TickCount64);
+            return boxes;
+        }
+        catch (OnnxRuntimeException e) when (!cancellation.IsCancellationRequested)
+        {
+            GiveUpGpu(e.Message);
+            return _detector.Detect(image, displayScale, false, run);
+        }
+    }
+
     private List<TextLine> ReadLine(ScreenImage image, PixelRect box, bool alone, RunOptions run)
     {
         var result = _main.Recognize(image, box, alone, run);
-        if (result.Confidence < MainAccept || result.MaxGap > SuspiciousGap)
-        {
-            var korean = _korean.Recognize(image, box, alone, run);
-            if (korean.Confidence >= KoreanAccept && Scripts.Count(korean.Text, Script.Hangul) > 0) result = korean;
-        }
-        return [.. Split(box, result).Where(l => l.Text.Length > 0 && l.Confidence >= MinimumConfidence)];
+        return ToLines(box, result, IsDoubtful(result) ? _korean.Recognize(image, box, alone, run) : null);
+    }
+
+    private List<TextLine>[] ReadLinesOnGpu(ScreenImage image, List<PixelRect> boxes, RunOptions run)
+    {
+        var results = _main.RecognizeOnGpu(image, boxes, run);
+        var doubtful = Enumerable.Range(0, boxes.Count).Where(i => IsDoubtful(results[i])).ToList();
+        var korean = new Recognition?[boxes.Count];
+        foreach (var (i, result) in doubtful.Zip(_korean.RecognizeOnGpu(image, doubtful.ConvertAll(i => boxes[i]), run))) korean[i] = result;
+        return [.. boxes.Select((box, i) => ToLines(box, results[i], korean[i]))];
+    }
+
+    private static bool IsDoubtful(Recognition result) => result.Confidence < MainAccept || result.MaxGap > SuspiciousGap;
+
+    /// <param name="korean">What the Korean model made of the line, if it was asked.</param>
+    private static List<TextLine> ToLines(PixelRect box, Recognition main, Recognition? korean)
+    {
+        bool isKorean = korean is not null && korean.Confidence >= KoreanAccept && Scripts.Count(korean.Text, Script.Hangul) > 0;
+        return [.. Split(box, isKorean ? korean! : main).Where(l => l.Text.Length > 0 && l.Confidence >= MinimumConfidence)];
     }
 
     /// <summary>Groups boxes that are close enough above each other to be lines of one paragraph.</summary>

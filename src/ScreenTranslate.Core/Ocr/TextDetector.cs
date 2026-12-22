@@ -9,7 +9,7 @@ namespace ScreenTranslate.Core.Ocr;
 /// Finds text lines with a PP-OCR DB detection model. Screen text is practically always upright,
 /// so regions are reported as axis-aligned boxes.
 /// </summary>
-public sealed class TextDetector : IDisposable
+internal sealed class TextDetector : IDisposable
 {
     private const float PixelThreshold = 0.2f;
     private const float BoxThreshold = 0.45f;
@@ -29,16 +29,20 @@ public sealed class TextDetector : IDisposable
     private const int MaxBands = 4, MinimumBandHeight = 160, SharedRows = 16;
 
     private readonly InferenceSession _allCores, _perBand;
+    private readonly InferenceSession? _onGpu;
+    private readonly GpuDevice? _gpu;
     private readonly RunOptions _defaultRun = new();
 
-    public TextDetector(string modelPath)
+    public TextDetector(string modelPath, GpuDevice? gpu)
     {
+        _gpu = gpu;
+        _onGpu = gpu?.CreateSession(File.ReadAllBytes(modelPath));
         _allCores = OcrEngine.CreateSession(modelPath, Cpu.PhysicalCores);
         _perBand = OcrEngine.CreateSession(modelPath, Math.Max(1, Cpu.PhysicalCores / MaxBands));
     }
 
     /// <param name="displayScale">Windows display scaling, 1.5 for 150 %. Larger text can be found at a smaller size.</param>
-    public List<PixelRect> Detect(ScreenImage image, double displayScale = 1, RunOptions? run = null)
+    public List<PixelRect> Detect(ScreenImage image, double displayScale, bool useGpu, RunOptions? run = null)
     {
         double scale = Shrink / Math.Max(1, displayScale);
         int contentW = Math.Max(1, (int)Math.Round(image.Width * scale));
@@ -50,10 +54,12 @@ public sealed class TextDetector : IDisposable
         image.ResampleTo(new PixelRect(0, 0, image.Width, image.Height), tensor.Buffer, w, h, contentW, contentH, Mean, Std);
 
         int bands = Math.Min(Math.Min(MaxBands, Cpu.PhysicalCores), contentH / MinimumBandHeight);
-        if (bands < 2)
+        if (useGpu || bands < 2)
         {
             var map = new float[w * h];
-            Run(_allCores, tensor, map, 0, h);
+            if (useGpu)
+                lock (_gpu!.Lock) Run(_onGpu!, tensor, map, 0, h);
+            else Run(_allCores, tensor, map, 0, h);
             return Boxes(map, w, contentW, contentH, scale, image.Width, image.Height);
         }
 
@@ -137,6 +143,7 @@ public sealed class TextDetector : IDisposable
     {
         _allCores.Dispose();
         _perBand.Dispose();
+        _onGpu?.Dispose();
         _defaultRun.Dispose();
     }
 }

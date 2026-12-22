@@ -129,7 +129,10 @@ public sealed class LlamaTranslator : ITranslator
             {
                 while (active.Count < _options.Parallel && next() is { } text) active.Add(Start(text));
                 if (active.Count == 0) return;
-                if (!_options.UseGpu) Cpu.WaitForUrgentWork(cancellation);
+                // The pause must not count as the processor being slow.
+                window.Stop();
+                (_options.UseGpu ? UrgentWork.Gpu : UrgentWork.Cpu).Wait(cancellation);
+                window.Start();
                 _evaluated += _executor.BatchedTokenCount;
                 await InferAsync(_executor, cancellation);
 

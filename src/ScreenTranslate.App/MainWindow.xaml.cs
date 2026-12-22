@@ -96,7 +96,7 @@ public partial class MainWindow : Window
             }, default);
             _ready = true;
             Log.Write("Ready");
-            StatusText.Text = $"준비됐습니다. ({(_engine.OnGpu ? "그래픽카드" : "CPU")} 사용{Describe(_engine.Speed)})";
+            StatusText.Text = $"준비됐습니다. (번역: {(_engine.OnGpu ? "그래픽카드" : "CPU")}, 글자 읽기: {(_engine.ReadsOnGpu ? "그래픽카드와 CPU 중 빠른 쪽" : "CPU")}{Describe(_engine.Speed)})";
         }
         catch (Exception e)
         {

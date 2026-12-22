@@ -152,7 +152,7 @@ public sealed class LiveTranslation
     {
         try
         {
-            using (Cpu.BeginUrgentWork()) Read(changed.ConvertAll(a => a.Bounds), stop);
+            Read(changed.ConvertAll(a => a.Bounds), stop);
         }
         catch (OperationCanceledException) when (!_cancellation.IsCancellationRequested)
         {

@@ -14,6 +14,7 @@ internal sealed class Engine : IDisposable
     private readonly ModelStore _store;
     private readonly Glossary _glossary = Glossary.LoadDefault();
     private OcrEngine? _ocr;
+    private bool _ocrMayUseGpu;
     private AdaptiveTranslator? _translator;
 
     public Engine(string modelFolder)
@@ -24,6 +25,7 @@ internal sealed class Engine : IDisposable
 
     public ScreenTranslator? Translator { get; private set; }
     public TranslationModel Model { get; private set; } = ModelCatalog.DefaultTranslation;
+    public bool ReadsOnGpu => _ocr is { UsesGpu: true };
     public bool OnGpu => _translator is { OnGpu: true };
     public SpeedTest? Speed => _translator?.Speed;
 
@@ -37,11 +39,16 @@ internal sealed class Engine : IDisposable
         loading();
         await Task.Run(async () =>
         {
-            if (_ocr is null)
+            if (_ocr is null || _ocrMayUseGpu != pickFastest)
             {
-                _ocr = new OcrEngine(_store.Root);
-                _ocr.WarmUp();
-                Log.Write($"Cores: {Cpu.FastCores} fast, {Cpu.PhysicalCores} physical, {Environment.ProcessorCount} logical; reading {_ocr.LinesAtOnce} lines at once");
+                _ocr?.Dispose();
+                _ocr = null;
+                var ocr = new OcrEngine(_store.Root, pickFastest);
+                ocr.GpuGivenUp += reason => Log.Write($"Reading without the GPU: {reason}");
+                ocr.WarmUp();
+                (_ocr, _ocrMayUseGpu) = (ocr, pickFastest);
+                Log.Write($"Cores: {Cpu.FastCores} fast, {Cpu.PhysicalCores} physical, {Environment.ProcessorCount} logical");
+                Log.Write($"Reading: {_ocr.Describe()}");
             }
             string path = _store.PathOf(model.File);
             _translator = pickFastest && NativeApi.llama_supports_gpu_offload()
