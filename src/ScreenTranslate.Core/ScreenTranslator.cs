@@ -20,9 +20,11 @@ public sealed record TranslatedBlock(
     /// <summary>Position, size and font size for the translation, relative to the captured image.</summary>
     public (double X, double Y, FittedText Text) Fit(MeasureText measure)
     {
+        // Centred text grows equally to both sides.
+        int free = Centred ? 2 * Math.Min(FreeLeft, FreeRight) : FreeLeft + FreeRight;
         var fit = TextFitter.Fit(Korean, Bounds.Width, Bounds.Height,
-            Bounds.Width + FreeLeft + FreeRight, Bounds.Height + 2 * FreeVertical, Appearance.FontSize, measure);
-        double left = Math.Max(0, fit.Width - Bounds.Width - FreeRight);
+            Bounds.Width + free, Bounds.Height + 2 * FreeVertical, Appearance.FontSize, measure);
+        double extra = fit.Width - Bounds.Width, left = Centred ? extra / 2 : Math.Max(0, extra - FreeRight);
         return (Bounds.X - left, Bounds.Y - (fit.Height - Bounds.Height) / 2, fit);
     }
 }

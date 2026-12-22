@@ -49,9 +49,59 @@ public class LayoutTests
         Paint(image, new PixelRect(10, 0, 130, 40), new Rgb(43, 82, 120));
         var block = new TextBlock("text", [new TextLine("text", 1, new PixelRect(20, 10, 100, 20), Script.Latin)], new PixelRect(20, 10, 100, 20), Script.Latin);
         var blue = new Rgb(43, 82, 120);
-        Assert.InRange(Surroundings.FreeSpace(image, block, blue, 1), 10, 20);
-        Assert.InRange(Surroundings.FreeSpace(image, block, blue, -1), 1, 10);
+        Assert.InRange(Surroundings.FreeSpace(image, block, blue, false, 1), 10, 20);
+        Assert.InRange(Surroundings.FreeSpace(image, block, blue, false, -1), 1, 10);
     }
+
+    // A button from x = 50 to 250 with text on it; the detected box is a little wider than the text.
+    [Theory]
+    [InlineData(100, 100, null, true)]
+    [InlineData(66, 100, null, false)]
+    [InlineData(100, 100, 220, false)]   // something else on the right, such as an arrow
+    public void ASingleLineIsCentredBetweenEqualMargins(int x, int width, int? other, bool expected)
+    {
+        Rgb white = new(255, 255, 255), blue = new(0, 100, 200);
+        var image = Fill(400, 60, white);
+        Paint(image, new PixelRect(50, 10, 200, 40), blue);
+        for (int stroke = x; stroke < x + width; stroke += 9) Paint(image, new PixelRect(stroke, 22, 1, 14), white);
+        if (other is { } position) Paint(image, new PixelRect(position, 24, 3, 6), white);
+        var bounds = PixelRect.FromEdges(x - 6, 18, x + width + 3, 40);
+        Assert.Equal(expected, Surroundings.IsCentred(image, Block(bounds), blue));
+    }
+
+    [Theory]
+    [InlineData(43, 43)]   // the tail of a y, three pixels out of the box
+    [InlineData(40, 40)]
+    [InlineData(80, 40)]   // not text any more
+    public void TailsBelowTheBoxAreCoveredToo(int strokeBottom, int expected)
+    {
+        var image = Fill(200, 100, new Rgb(255, 255, 255));
+        Paint(image, PixelRect.FromEdges(60, 22, 62, strokeBottom), new Rgb(0, 0, 0));
+        Assert.Equal(PixelRect.FromEdges(50, 20, 150, expected), Surroundings.WithTails(image, Block(new PixelRect(50, 20, 100, 20)), new Rgb(255, 255, 255)));
+    }
+
+    [Fact]
+    public void AParagraphIsCentredWhenItsLinesShareTheirCentre()
+    {
+        var image = Fill(400, 100, new Rgb(255, 255, 255));
+        var white = new Rgb(255, 255, 255);
+        Assert.True(Surroundings.IsCentred(image, Block(new(50, 10, 200, 20), new(90, 34, 120, 20)), white));
+        Assert.False(Surroundings.IsCentred(image, Block(new(50, 10, 200, 20), new(50, 34, 120, 20)), white));
+        Assert.False(Surroundings.IsCentred(image, Block(new(70, 10, 180, 20), new(50, 34, 200, 20)), white));
+    }
+
+    [Fact]
+    public void CentredTextGrowsToBothSides()
+    {
+        var look = new Appearance(new Rgb(0, 0, 0), new Rgb(255, 255, 255), 14);
+        var block = new TranslatedBlock("text", "가나다라마바사아자차", true, new PixelRect(100, 10, 100, 20), true, 30, 60, 0, look, TranslationSource.Model);
+        var (x, _, fit) = block.Fit(Measure);
+        Assert.Equal((80, 140), (x, fit.Width));
+        Assert.Equal(100, (block with { Centred = false }).Fit(Measure).X);
+    }
+
+    private static TextBlock Block(params PixelRect[] lines) =>
+        new("text", [.. lines.Select(l => new TextLine("text", 1, l, Script.Latin))], lines.Aggregate((a, b) => a.Union(b)), Script.Latin);
 
     [Fact]
     public void SamplesColours()
