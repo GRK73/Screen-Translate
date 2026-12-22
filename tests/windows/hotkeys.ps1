@@ -16,7 +16,13 @@ if (-not (Test-Path "$data/models")) { New-Item -ItemType Junction -Path "$data/
 function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$What) {
     $end = (Get-Date).AddSeconds($Seconds)
     while (-not (& $Condition)) {
-        if ((Get-Date) -gt $end) { Save-Screen 'timeout'; Get-Content $log -Tail 15; throw "Timed out: $What" }
+        if ((Get-Date) -gt $end) { 
+            Save-Screen 'timeout'
+            Get-Content $log | Where-Object { $_ -match 'Hotkey|Ready|Capture|Stats|Exception|^ ' }
+            "App running: $(-not $process.HasExited), exit code: $($process.ExitCode)"
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction Ignore |
+                Where-Object Message -match 'ScreenTranslate' | Select-Object -First 3 | ForEach-Object Message
+            throw "Timed out: $What" }
         [System.Windows.Forms.Application]::DoEvents()
         Start-Sleep -Milliseconds 100
     }

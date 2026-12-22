@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         const uint modifiers = Native.ModControl | Native.ModAlt | Native.ModNoRepeat;
         bool registered = Native.RegisterHotKey(_handle, ToggleHotkey, modifiers, 'T');
         registered &= Native.RegisterHotKey(_handle, ReportHotkey, modifiers, 'B');
+        Log.Write($"Hotkeys registered: {registered}");
         if (!registered) StatsText.Text = "다른 프로그램이 같은 단축키를 쓰고 있어 일부 단축키가 동작하지 않습니다.";
     }
 
@@ -69,6 +70,7 @@ public partial class MainWindow : Window
     {
         if (message != Native.WmHotkey) return 0;
         handled = true;
+        Log.Write($"Hotkey {wParam}");
         if (wParam == ToggleHotkey) Toggle();
         else if (wParam == ReportHotkey) Report();
         return 0;

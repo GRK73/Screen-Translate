@@ -70,18 +70,21 @@ internal sealed class Engine : IDisposable
 internal static class Log
 {
     private static readonly Lock Gate = new();
+    private static StreamWriter? _file;
 
     public static string FilePath { get; } = Path.Combine(Settings.Folder, "log.txt");
 
     public static void Start()
     {
         Directory.CreateDirectory(Settings.Folder);
-        File.WriteAllText(FilePath, $"{DateTime.Now:u} ScreenTranslate {typeof(Log).Assembly.GetName().Version}\n");
+        // Kept open, so that somebody reading the log cannot make a write fail.
+        _file = new StreamWriter(new FileStream(FilePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+        Write($"{DateTime.Now:u} ScreenTranslate {typeof(Log).Assembly.GetName().Version}");
     }
 
     public static void Write(string text)
     {
-        lock (Gate) File.AppendAllText(FilePath, $"{DateTime.Now:HH:mm:ss.fff} {text}\n");
+        lock (Gate) _file?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}");
     }
 
     public static void Native(LLamaLogLevel level, string message)
