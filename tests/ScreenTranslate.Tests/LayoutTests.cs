@@ -94,10 +94,31 @@ public class LayoutTests
     public void CentredTextGrowsToBothSides()
     {
         var look = new Appearance(new Rgb(0, 0, 0), new Rgb(255, 255, 255), 14);
-        var block = new TranslatedBlock("text", "가나다라마바사아자차", true, new PixelRect(100, 10, 100, 20), true, 30, 60, 0, look, TranslationSource.Model);
-        var (x, _, fit) = block.Fit(Measure);
+        var block = new TranslatedBlock("text", "가나다라마바사아자차", true, new PixelRect(100, 10, 100, 20), 19, true, 30, 60, 0, look, TranslationSource.Model);
+        var (x, _, _, fit) = block.Fit(Measure, 0);
         Assert.Equal((80, 140), (x, fit.Width));
-        Assert.Equal(100, (block with { Centred = false }).Fit(Measure).X);
+        Assert.Equal(100, (block with { Centred = false }).Fit(Measure, 0).X);
+    }
+
+    [Fact]
+    public void KoreanLettersAreLevelWithTheOriginal()
+    {
+        var look = new Appearance(new Rgb(0, 0, 0), new Rgb(255, 255, 255), 10);
+        var block = new TranslatedBlock("text", "파일", true, new PixelRect(100, 10, 100, 20), 18, false, 0, 0, 0, look, TranslationSource.Model);
+        // A line is 13 high; its letters are 1 pixel below its middle, so they end up at 18.
+        Assert.Equal(18 - 1 - 6.5, block.Fit(Measure, 0.1).TextY, 6);
+    }
+
+    [Theory]
+    [InlineData("Hope", 30, 43)]   // capitals from 30 to 40, the tail of the p down to 43
+    [InlineData("Hold", 30, 40)]
+    public void TheCentreIsHalfwayUpACapital(string word, int top, int bottom)
+    {
+        var image = Fill(200, 100, new Rgb(255, 255, 255));
+        Paint(image, PixelRect.FromEdges(60, top, 62, 40), new Rgb(0, 0, 0));
+        Paint(image, PixelRect.FromEdges(70, 33, 72, bottom), new Rgb(0, 0, 0));
+        var line = new TextLine(word, 1, PixelRect.FromEdges(50, 24, 150, 46), Script.Latin);
+        Assert.Equal(35, Appearance.Centre(image, new TextBlock(word, [line], line.Bounds, line.Script), new Rgb(255, 255, 255)), 0.5);
     }
 
     private static TextBlock Block(params PixelRect[] lines) =>

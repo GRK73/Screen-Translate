@@ -10,22 +10,28 @@ namespace ScreenTranslate.Core;
 public enum TranslationSource { Glossary, Cache, Model }
 
 /// <param name="IsComplete">False while the model is still writing the translation.</param>
+/// <param name="Centre">Vertical position of the middle of the original letters, which is not the middle of the bounds.</param>
 /// <param name="FreeRight">Plain background to the right that a longer translation may use, in pixels.</param>
 /// <param name="FreeLeft">The same on the left, for labels with no room on the right.</param>
 /// <param name="FreeVertical">Plain background both above and below that a second line may use.</param>
 public sealed record TranslatedBlock(
-    string Original, string Korean, bool IsComplete, PixelRect Bounds, bool Centred,
+    string Original, string Korean, bool IsComplete, PixelRect Bounds, double Centre, bool Centred,
     int FreeLeft, int FreeRight, int FreeVertical, Appearance Appearance, TranslationSource Source)
 {
-    /// <summary>Position, size and font size for the translation, relative to the captured image.</summary>
-    public (double X, double Y, FittedText Text) Fit(MeasureText measure)
+    /// <summary>
+    /// Position, size and font size for the translation, relative to the captured image. TextY is where its first
+    /// line begins so that its letters are level with the original ones.
+    /// </summary>
+    /// <param name="drop">How far the middle of Korean letters lies below the middle of their line, as a share of the font size.</param>
+    public (double X, double Y, double TextY, FittedText Text) Fit(MeasureText measure, double drop)
     {
         // Centred text grows equally to both sides.
         int free = Centred ? 2 * Math.Min(FreeLeft, FreeRight) : FreeLeft + FreeRight;
         var fit = TextFitter.Fit(Korean, Bounds.Width, Bounds.Height,
             Bounds.Width + free, Bounds.Height + 2 * FreeVertical, Appearance.FontSize, measure);
         double extra = fit.Width - Bounds.Width, left = Centred ? extra / 2 : Math.Max(0, extra - FreeRight);
-        return (Bounds.X - left, Bounds.Y - (fit.Height - Bounds.Height) / 2, fit);
+        double textHeight = measure(Korean, fit.FontSize, fit.Width).Height;
+        return (Bounds.X - left, Bounds.Y - (fit.Height - Bounds.Height) / 2, Centre - textHeight / 2 - drop * fit.FontSize, fit);
     }
 }
 

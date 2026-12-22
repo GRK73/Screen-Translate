@@ -38,10 +38,12 @@ internal static class Surroundings
     /// The block including tails such as those of y and g that reach a little beyond the detected box and would
     /// otherwise stick out from under the translation.
     /// </summary>
-    public static PixelRect WithTails(ScreenImage image, TextBlock block, Rgb background)
+    public static PixelRect WithTails(ScreenImage image, TextBlock block, Rgb background) =>
+        WithTails(image, block.Bounds, block.LineHeight, background);
+
+    public static PixelRect WithTails(ScreenImage image, PixelRect b, double lineHeight, Rgb background)
     {
-        var b = block.Bounds;
-        int limit = Math.Max(3, (int)(block.LineHeight * 0.15));
+        int limit = Math.Max(3, (int)(lineHeight * 0.15));
         return PixelRect.FromEdges(b.X, b.Y - Tail(b.Y, -1), b.Right, b.Bottom + Tail(b.Bottom - 1, 1));
 
         // Rows with text following the outermost row of the box; none when there is no end to them, as on a picture.

@@ -81,10 +81,38 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
         return new Rgb((byte)(r / n), (byte)(g / n), (byte)(b / n));
     }
 
+    /// <summary>
+    /// Vertical position of the middle of the text: halfway up a capital letter, or the middle of a full-width
+    /// character. The detected box is no guide, it is not equally far from the text above and below.
+    /// </summary>
+    public static double Centre(ScreenImage image, TextBlock block, Rgb background)
+    {
+        return (Of(block.Lines[0]) + Of(block.Lines[^1])) / 2;
+
+        double Of(TextLine line)
+        {
+            var rect = Surroundings.WithTails(image, line.Bounds, line.Bounds.Height, background);
+            FarthestColour(image, rect, background, out double contrast);
+            var (top, bottom) = InkedRows(image, rect, background, contrast);
+            if (top < 0) return rect.CenterY;
+            if (line.Script != Script.Latin) return (top + bottom) / 2.0;
+            var (above, below) = Reach(line);
+            // Capitals are about 0.72 em high.
+            return bottom - (below + 0.36) * (bottom - top) / (above + below);
+        }
+    }
+
     /// <summary>Derives the font size from the inked rows and from which parts of the em box the text can reach.</summary>
     private static double FontSizeOf(ScreenImage image, TextLine line, Rgb background, double contrast)
     {
         var rect = line.Bounds;
+        var (top, bottom) = InkedRows(image, rect, background, contrast);
+        return top < 0 ? rect.Height * 0.68 : Math.Clamp((bottom - top) / EmShare(line), rect.Height * 0.5, rect.Height * 1.0);
+    }
+
+    /// <summary>First row with text and the row after the last one, or -1.</summary>
+    private static (int Top, int Bottom) InkedRows(ScreenImage image, PixelRect rect, Rgb background, double contrast)
+    {
         int first = -1, last = -1;
         double threshold = contrast * contrast * 0.16;
         for (int y = rect.Y; y < rect.Bottom; y++)
@@ -97,17 +125,21 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
             if (first < 0) first = y;
             last = y;
         }
-        double fallback = rect.Height * 0.68;
-        if (first < 0) return fallback;
-        double size = (last - first + 1) / EmShare(line);
-        return Math.Clamp(size, rect.Height * 0.5, rect.Height * 1.0);
+        return (first, last + 1);
     }
 
     private static double EmShare(TextLine line)
     {
         if (line.Script != Script.Latin) return 0.9;
+        var (above, below) = Reach(line);
+        return above + below;
+    }
+
+    /// <summary>How far the letters of a Latin line reach above and below the baseline, in em.</summary>
+    private static (double Above, double Below) Reach(TextLine line)
+    {
         bool tall = line.Text.Any(c => char.IsUpper(c) || char.IsDigit(c) || "bdfhklt".Contains(c));
         bool deep = line.Text.Any(c => "gjpqy,;()".Contains(c));
-        return (tall ? 0.74 : 0.55) + (deep ? 0.21 : 0);
+        return (tall ? 0.74 : 0.55, deep ? 0.21 : 0);
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -17,6 +18,9 @@ namespace ScreenTranslate.App;
 internal sealed class OverlayWindow : Window
 {
     private static readonly FontFamily Korean = new("Malgun Gothic, Segoe UI");
+
+    // The middle of Korean letters below the middle of their line, as a share of the font size. Depends on the font.
+    private static readonly double LetterDrop = MeasureLetterDrop();
 
     private readonly PixelRect _monitor;
     private readonly Canvas _canvas = new();
@@ -101,13 +105,15 @@ internal sealed class OverlayWindow : Window
     private void Add(TranslatedBlock block)
     {
         var (background, foreground, _) = block.Appearance;
-        var (x, y, fit) = block.Fit(Measure);
+        var (x, y, textY, fit) = block.Fit(Measure, LetterDrop);
 
         var text = Label(block.Korean, fit.FontSize);
         text.Foreground = Brush(foreground);
-        text.VerticalAlignment = VerticalAlignment.Center;
+        text.Width = fit.Width;
+        Canvas.SetTop(text, textY - y);
         text.TextAlignment = block.Centred ? TextAlignment.Center : TextAlignment.Left;
-        var label = new Border { Background = Brush(background), Child = text, Width = fit.Width, Height = fit.Height };
+        var label = new Canvas { Background = Brush(background), Width = fit.Width, Height = fit.Height };
+        label.Children.Add(text);
         Place(label, x, y);
         _blocks.Add((block, new Rect(x, y, fit.Width, fit.Height), label));
     }
@@ -180,6 +186,15 @@ internal sealed class OverlayWindow : Window
         var label = Label(text, fontSize);
         label.Measure(new Size(maxWidth, double.PositiveInfinity));
         return new TextSize(label.DesiredSize.Width, label.DesiredSize.Height);
+    }
+
+    private static double MeasureLetterDrop()
+    {
+        const double size = 100;
+        var text = new FormattedText("한글", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(Korean, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, Brushes.Black, 1);
+        var letters = text.BuildGeometry(new Point()).Bounds;
+        return (letters.Top + letters.Bottom - text.Height) / 2 / size;
     }
 
     private static SolidColorBrush Brush(Rgb c) => new(Color.FromRgb(c.R, c.G, c.B));

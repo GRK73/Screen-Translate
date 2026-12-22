@@ -31,6 +31,10 @@ var engine = new ScreenTranslator(ocr, Glossary.LoadDefault(), translator);
 
 using var canvas = new SKCanvas(bitmap);
 using var typeface = SKFontManager.Default.MatchCharacter('한');
+using var sample = new SKFont(typeface, 100);
+sample.MeasureText("한글", out var letters);
+// Lines are 1.33 em high with the baseline at 1.03 em.
+double drop = 1.03 + letters.MidY / 100 - 1.33 / 2;
 var stats = await engine.TranslateAsync(image, block =>
 {
     Console.WriteLine($"[{block.Source,-8}] {block.Original}\n        => {block.Korean}");
@@ -46,13 +50,13 @@ return 0;
 void Draw(TranslatedBlock block)
 {
     var (background, foreground, _) = block.Appearance;
-    var (left, top, fit) = block.Fit(Measure);
+    var (left, top, textTop, fit) = block.Fit(Measure, drop);
     using var fill = new SKPaint { Color = new SKColor(background.R, background.G, background.B) };
     using var ink = new SKPaint { Color = new SKColor(foreground.R, foreground.G, foreground.B), IsAntialias = true };
     using var font = new SKFont(typeface, (float)fit.FontSize);
     canvas.DrawRect((float)left, (float)top, (float)fit.Width, (float)fit.Height, fill);
     var lines = Wrap(block.Korean, font, fit.Width);
-    float step = (float)fit.FontSize * 1.33f, y = (float)top + ((float)fit.Height - step * lines.Count) / 2 + (float)fit.FontSize * 1.03f;
+    float step = (float)fit.FontSize * 1.33f, y = (float)textTop + (float)fit.FontSize * 1.03f;
     foreach (var line in lines)
     {
         float x = block.Centred ? (float)left + ((float)fit.Width - font.MeasureText(line)) / 2 : (float)left + 3;
