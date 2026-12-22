@@ -48,8 +48,16 @@ jobs:
           if ($timedOut) { throw 'The app did not finish in time.' }
           if ($app.ExitCode -ne 0) { throw "The app exited with $($app.ExitCode)." }
 
+      - name: Main window and hotkeys
+        shell: pwsh
+        run: >
+          tests/windows/hotkeys.ps1 -App publish/ScreenTranslate/ScreenTranslate.exe -Models models
+          -Picture tests/ScreenTranslate.Tests/assets/screen.png -Shots shots
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-screenshot
-          path: smoke.png
+          name: screenshots
+          path: |
+            smoke.png
+            shots

@@ -85,6 +85,7 @@ public partial class MainWindow : Window
                 StatusText.Text = "모델 불러오는 중...";
             }, default);
             _ready = true;
+            Log.Write("Ready");
             StatusText.Text = $"준비됐습니다. ({(_engine.OnGpu ? "그래픽카드" : "CPU")} 사용)";
         }
         catch (Exception e)
