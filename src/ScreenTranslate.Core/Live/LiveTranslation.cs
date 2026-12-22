@@ -266,6 +266,8 @@ public sealed class LiveTranslation
     private Entry Describe(TextBlock block, List<PixelRect> areas, List<Entry> old)
     {
         var known = old.Find(e => e.Block.Text == block.Text && e.Block.Bounds.IsNear(block.Bounds, 4));
+        // The next message may be what tells that a box is a chat bubble and not a button.
+        if (known is { Centred: true } && !Surroundings.IsCentred(_snapshot, block, known.Appearance.Background)) known = null;
         if (known is not null && !areas.Exists(a => a.Overlaps(block.Bounds))) return known;
         var appearance = Appearance.Sample(_snapshot, block);
         var letters = appearance.Locate(_snapshot, block);

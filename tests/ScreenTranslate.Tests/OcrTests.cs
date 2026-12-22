@@ -65,17 +65,21 @@ public sealed class OcrTests(OcrTests.Models models, ITestOutputHelper output)
         var image = BubbleTests.Load(scale);
         var blocks = BlockBuilder.Build(models.Engine.Read(image, displayScale: scale).Lines);
         int found = 0;
-        var wrong = new List<string>();
+        List<string> centredText = [], uncentredLabels = [];
         foreach (var (centred, expected) in BubbleTests.Blocks(scale))
         {
             var block = blocks.Find(b => Math.Abs(b.Bounds.CenterX - expected.Bounds.CenterX) < 8 * scale && Math.Abs(b.Bounds.CenterY - expected.Bounds.CenterY) < 8 * scale);
             if (block is null) continue;
             found++;
-            if (BubbleTests.IsCentred(image, block) != centred) wrong.Add($"{block.Text}: should {(centred ? "" : "not ")}be centred");
+            if (BubbleTests.IsCentred(image, block) != centred) (centred ? uncentredLabels : centredText).Add(block.Text);
         }
-        output.WriteLine($"{scale:P0}: {found - wrong.Count} of {found} right");
-        wrong.ForEach(output.WriteLine);
+        output.WriteLine($"{scale:P0}: {found - centredText.Count - uncentredLabels.Count} of {found} right");
+        centredText.ForEach(t => output.WriteLine($"{t}: should not be centred"));
+        uncentredLabels.ForEach(t => output.WriteLine($"{t}: should be centred"));
         Assert.True(found >= 35, $"Only {found} blocks were read.");
+        Assert.Empty(centredText);
+        // The box of one or two of the small tags reaches too close to their edges.
+        Assert.InRange(uncentredLabels.Count, 0, 2);
     }
 
     /// <summary>The graphics card returns only the best characters; that addition works on any processor.</summary>

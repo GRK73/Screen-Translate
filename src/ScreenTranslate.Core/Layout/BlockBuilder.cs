@@ -91,7 +91,7 @@ public static partial class BlockBuilder
     }
 
     /// <summary>Length in full-width characters.</summary>
-    private static double TextLength(string text) => text.Sum(c => c < '\u2000' ? 0.5 : 1.0);
+    internal static double TextLength(string text) => text.Sum(c => c < '\u2000' ? 0.5 : 1.0);
 
     private static double CharacterWidth(TextLine line) => line.Bounds.Width / TextLength(line.Text);
 

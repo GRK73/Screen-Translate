@@ -27,6 +27,7 @@ public class BubbleTests(ITestOutputHelper output)
         var wrong = blocks.Where(b => IsCentred(image, b.Block) != b.Centred).Select(b => $"{b.Block.Text}: should {(b.Centred ? "" : "not ")}be centred").ToList();
         output.WriteLine($"{scale:P0} +{higher}: {blocks.Count - wrong.Count} of {blocks.Count} right, {MicrosecondsPerScreen(image, blocks):F0} µs for all of them");
         wrong.ForEach(output.WriteLine);
+        Assert.Empty(wrong);
     }
 
     internal static bool IsCentred(ScreenImage image, TextBlock block) =>
