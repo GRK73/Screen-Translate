@@ -45,6 +45,7 @@ internal static class SmokeTest
             await session.FreezeAsync();
             await Task.Delay(1000);
             Save(ScreenCapture.Capture(monitor), result);
+            foreach (var block in session.Shown) Log.Write($"{(block.Centred ? "Centred" : "Left")} {block.Bounds.X},{block.Bounds.Y}: {block.Original} => {block.Korean}");
             await session.CloseAsync();
             Log.Write($"Monitor {monitor}");
             if (stats is { FromModel: > 0 })
@@ -74,7 +75,7 @@ internal static class SmokeTest
         var text = new TextBlock
         {
             Text = "Save changes", FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 300, 0, 0),
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(890, 158, 0, 0),
         };
         var grid = new Grid();
         grid.Children.Add(picture);
