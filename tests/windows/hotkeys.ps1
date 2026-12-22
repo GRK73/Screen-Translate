@@ -9,20 +9,22 @@ Add-Type -Namespace Win -Name Input -MemberDefinition @'
 
 $data = "$env:LOCALAPPDATA/ScreenTranslate"
 $log = "$data/log.txt"
-Remove-Item "$data/feedback.jsonl" -ErrorAction Ignore
+# The log of an earlier run would look like this one being ready already.
+Remove-Item "$data/feedback.jsonl", $log -ErrorAction Ignore
 New-Item -ItemType Directory -Force $data, $Shots | Out-Null
 if (-not (Test-Path "$data/models")) { New-Item -ItemType Junction -Path "$data/models" -Target (Resolve-Path $Models) | Out-Null }
 
 function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$What) {
     $end = (Get-Date).AddSeconds($Seconds)
     while (-not (& $Condition)) {
-        if ((Get-Date) -gt $end) { 
+        if ((Get-Date) -gt $end) {
             Save-Screen 'timeout'
             Get-Content $log | Where-Object { $_ -match 'Hotkey|Ready|Capture|Stats|Exception|^ ' }
             "App running: $(-not $process.HasExited), exit code: $($process.ExitCode)"
             Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction Ignore |
                 Where-Object Message -match 'ScreenTranslate' | Select-Object -First 3 | ForEach-Object Message
-            throw "Timed out: $What" }
+            throw "Timed out: $What"
+        }
         [System.Windows.Forms.Application]::DoEvents()
         Start-Sleep -Milliseconds 100
     }
@@ -38,7 +40,7 @@ function Save-Screen([string]$Name) {
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $b.Size)
     $image.Save("$Shots/$Name.png")
 }
-function Count-Log([string]$Text) { @(Select-String -Path $log -Pattern $Text -SimpleMatch).Count }
+function Count-Log([string]$Text) { @(Select-String -Path $log -Pattern $Text -SimpleMatch -CaseSensitive).Count }
 
 $process = Start-Process $App -PassThru
 try {
