@@ -5,8 +5,8 @@ using System.Runtime.InteropServices;
 namespace ScreenTranslate.Core;
 
 /// <summary>
-/// Physical processor cores. Two threads on one core only take turns in heavy arithmetic, so work is spread over
-/// cores rather than over the logical processors Windows shows.
+/// Processor cores. Two threads on one core mostly take turns in heavy arithmetic, and slow cores can hold fast ones
+/// up. How much depends on the processor, so the best number of threads is measured among a few candidates.
 /// </summary>
 public static partial class Cpu
 {
@@ -17,12 +17,16 @@ public static partial class Cpu
         if (classes.Count == 0) classes = [.. Enumerable.Repeat(0, logical)];
         PhysicalCores = Math.Clamp(classes.Count, 1, logical);
         FastCores = Math.Clamp(classes.Count(c => c == classes.Max()), 1, PhysicalCores);
+        ThreadChoices = [.. new[] { FastCores, PhysicalCores, logical }.Distinct()];
     }
 
     public static int PhysicalCores { get; }
 
     /// <summary>Only the performance cores where a processor has two kinds, otherwise all of them.</summary>
     public static int FastCores { get; }
+
+    /// <summary>Numbers of threads worth trying: performance cores, all cores, all logical processors.</summary>
+    public static IReadOnlyList<int> ThreadChoices { get; }
 
     private static readonly Lock UrgentLock = new();
     private static readonly ManualResetEventSlim NoUrgentWork = new(true);

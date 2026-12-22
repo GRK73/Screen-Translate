@@ -34,6 +34,9 @@ public sealed class AdaptiveTranslator : ITranslator
     /// <summary>Result of comparing the GPU with the CPU, or null when there was nothing to compare.</summary>
     public SpeedTest? Speed { get; }
 
+    /// <inheritdoc cref="LlamaTranslator.Threads"/>
+    public string? Threads => (_current as LlamaTranslator)?.Threads;
+
     public bool OnGpu => _loadFallback is not null;
 
     /// <summary>Raised on a background thread, with the reason, when the GPU is given up and the CPU version is about to load.</summary>

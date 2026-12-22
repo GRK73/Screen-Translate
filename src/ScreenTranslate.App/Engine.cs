@@ -41,6 +41,7 @@ internal sealed class Engine : IDisposable
             {
                 _ocr = new OcrEngine(_store.Root);
                 _ocr.WarmUp();
+                Log.Write($"Cores: {Cpu.FastCores} fast, {Cpu.PhysicalCores} physical, {Environment.ProcessorCount} logical; reading {_ocr.LinesAtOnce} lines at once");
             }
             string path = _store.PathOf(model.File);
             _translator = pickFastest && NativeApi.llama_supports_gpu_offload()
@@ -51,7 +52,7 @@ internal sealed class Engine : IDisposable
                 Log.Write($"Moving from GPU to CPU: {reason}");
                 FallingBack?.Invoke(reason);
             };
-            Log.Write($"Running on {(OnGpu ? "GPU" : "CPU")}, {Speed?.ToString() ?? "no comparison"}");
+            Log.Write($"Running on {(OnGpu ? "GPU" : $"CPU with {_translator.Threads}")}, {Speed?.ToString() ?? "no comparison"}");
         }, cancellation);
         Model = model;
         Translator = new ScreenTranslator(_ocr!, _glossary, _translator!);

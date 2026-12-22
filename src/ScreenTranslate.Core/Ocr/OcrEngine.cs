@@ -41,6 +41,9 @@ public sealed class OcrEngine : IDisposable
         return new InferenceSession(model, options);
     }
 
+    /// <summary>Lines read at the same time, chosen by speed.</summary>
+    public int LinesAtOnce { get; private set; } = Cpu.PhysicalCores;
+
     /// <summary>Runs everything once, because the first run of each model takes several times as long.</summary>
     public void WarmUp()
     {
@@ -49,9 +52,26 @@ public sealed class OcrEngine : IDisposable
         _detector.Detect(noise);
         foreach (var recognizer in new[] { _main, _korean })
         {
-            Parallel.For(0, Cpu.PhysicalCores * 2, i => recognizer.Recognize(noise, new PixelRect(i % 8 * 8, i * 8 % 300, 400, 24), alone: false));
+            ReadLines(recognizer, Environment.ProcessorCount, 0);
             recognizer.Recognize(noise, new PixelRect(0, 340, 300, 24), alone: true);
         }
+
+        if (Cpu.ThreadChoices.Count == 1) return;
+        var best = TimeSpan.MaxValue;
+        int offset = 1;
+        for (int round = 0; round < 2; round++)
+            foreach (int threads in Cpu.ThreadChoices)
+            {
+                long start = Stopwatch.GetTimestamp();
+                ReadLines(_main, threads, offset++);
+                var time = Stopwatch.GetElapsedTime(start);
+                if (time < best) (best, LinesAtOnce) = (time, threads);
+            }
+
+        // Another offset gives other pixels, so that no line is remembered from before.
+        void ReadLines(TextRecognizer recognizer, int threads, int offset) =>
+            Parallel.For(0, Environment.ProcessorCount * 4, new ParallelOptions { MaxDegreeOfParallelism = threads },
+                i => recognizer.Recognize(noise, new PixelRect(offset, i * 5 % 350, 400, 24), alone: false));
     }
 
     /// <param name="displayScale">Windows display scaling, 1.5 for 150 %.</param>
@@ -80,7 +100,7 @@ public sealed class OcrEngine : IDisposable
                 foreach (var (group, box) in work) ReadLine(group, box, alone: true);
             else
                 Parallel.ForEach(Partitioner.Create(work, EnumerablePartitionerOptions.NoBuffering),
-                    new ParallelOptions { MaxDegreeOfParallelism = Cpu.PhysicalCores, CancellationToken = cancellation },
+                    new ParallelOptions { MaxDegreeOfParallelism = LinesAtOnce, CancellationToken = cancellation },
                     w => ReadLine(w.Group, w.Box, alone: false));
             return new OcrResult([.. lines.SelectMany(l => l)], boxes.Count, detectTime, clock.Elapsed);
 

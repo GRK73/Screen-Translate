@@ -72,7 +72,7 @@ public sealed class LlamaTranslator : ITranslator
             prefix.Prompt(weights.Tokenize(PromptStart + Instruction, false, true, Encoding.UTF8));
             await InferAsync(executor, cancellation);
             var translator = new LlamaTranslator(weights, executor, prefix, options);
-            if (!options.UseGpu && Cpu.FastCores < Cpu.PhysicalCores) await translator.ChooseThreadsAsync(cancellation);
+            if (!options.UseGpu && Cpu.ThreadChoices.Count > 1) await translator.ChooseThreadsAsync(cancellation);
             return translator;
         }
         catch
@@ -82,23 +82,23 @@ public sealed class LlamaTranslator : ITranslator
         }
     }
 
+    /// <summary>The number of processor threads in use and how the alternatives did, for the log.</summary>
+    public string Threads { get; private set; } = $"{Cpu.FastCores} threads";
+
     /// <summary>Tokens per second below which a translation stops with <see cref="TranslatorTooSlowException"/>.</summary>
     internal double MinimumSpeed { get; set; }
 
-    /// <summary>
-    /// With performance and efficiency cores it depends on the processor whether the slower ones help or hold the
-    /// others up, so try both.
-    /// </summary>
     private async Task ChooseThreadsAsync(CancellationToken cancellation)
     {
-        var best = (Time: TimeSpan.MaxValue, Threads: 0);
-        foreach (int threads in new[] { Cpu.FastCores, Cpu.PhysicalCores })
+        var times = new List<(int Threads, TimeSpan Time)>();
+        foreach (int threads in Cpu.ThreadChoices)
         {
             Use(threads);
-            var time = (await MeasureAsync(cancellation)).Time;
-            if (time < best.Time) best = (time, threads);
+            times.Add((threads, (await MeasureAsync(cancellation)).Time));
         }
-        Use(best.Threads);
+        int best = times.MinBy(t => t.Time).Threads;
+        Use(best);
+        Threads = $"{best} threads ({string.Join(", ", times.Select(t => $"{t.Threads}: {t.Time.TotalMilliseconds:F0} ms"))})";
 
         void Use(int threads) => _executor.Context.GenerationThreads = _executor.Context.BatchThreads = threads;
     }

@@ -10,6 +10,7 @@ public class CpuTests
     {
         Assert.InRange(Cpu.PhysicalCores, 1, Environment.ProcessorCount);
         Assert.InRange(Cpu.FastCores, 1, Cpu.PhysicalCores);
+        Assert.Equal(Cpu.ThreadChoices.Distinct().Order(), Cpu.ThreadChoices);
     }
 
     [Fact]
