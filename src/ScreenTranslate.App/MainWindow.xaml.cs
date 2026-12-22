@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Interop;
 using ScreenTranslate.Core;
 using ScreenTranslate.Core.Models;
+using ScreenTranslate.Core.Translation;
 using Forms = System.Windows.Forms;
 
 namespace ScreenTranslate.App;
@@ -35,6 +36,13 @@ public partial class MainWindow : Window
             Icon = System.Drawing.SystemIcons.Application, Text = "화면 번역기", Visible = true, ContextMenuStrip = menu,
         };
         _tray.DoubleClick += (_, _) => Restore();
+
+        _engine.FallingBack += reason => Dispatcher.InvokeAsync(() =>
+        {
+            string why = reason is TranslatorTooSlowException ? "그래픽카드가 느려져서" : "그래픽카드에 오류가 나서";
+            StatusText.Text = $"{why} CPU로 바꿨습니다. 설정을 바꾸거나 다시 켜면 속도를 새로 비교합니다.";
+            _session?.ShowProgress($"{why} CPU로 이어서 번역 중...");
+        });
 
         Loaded += async (_, _) => await LoadEngineAsync();
         Closing += (_, e) =>
@@ -86,7 +94,7 @@ public partial class MainWindow : Window
             }, default);
             _ready = true;
             Log.Write("Ready");
-            StatusText.Text = $"준비됐습니다. ({(_engine.OnGpu ? "그래픽카드" : "CPU")} 사용)";
+            StatusText.Text = $"준비됐습니다. ({(_engine.OnGpu ? "그래픽카드" : "CPU")} 사용{Describe(_engine.Speed)})";
         }
         catch (Exception e)
         {
@@ -139,6 +147,13 @@ public partial class MainWindow : Window
         _session = null;
         await session.CloseAsync();
     }
+
+    private static string Describe(SpeedTest? speed) => speed switch
+    {
+        null => "",
+        { Gpu: { } gpu } => $" · 시험 번역: 그래픽카드 {gpu.TotalSeconds:F2}초, CPU {speed.Cpu.TotalSeconds:F2}초",
+        _ => " · 그래픽카드에서는 모델을 돌리지 못했습니다",
+    };
 
     internal static string Describe(TranslationStats s) =>
         $"글자 찾기 {s.Detect.TotalSeconds:F1}초 · 읽기 {s.Recognize.TotalSeconds:F1}초 · 첫 번역 {s.FirstShown.TotalSeconds:F1}초 · 전체 {s.Total.TotalSeconds:F1}초\n" +

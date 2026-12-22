@@ -14,7 +14,7 @@ internal sealed class Engine : IDisposable
     private readonly ModelStore _store;
     private readonly Glossary _glossary = Glossary.LoadDefault();
     private OcrEngine? _ocr;
-    private LlamaTranslator? _translator;
+    private AdaptiveTranslator? _translator;
 
     public Engine(string modelFolder)
     {
@@ -24,9 +24,13 @@ internal sealed class Engine : IDisposable
 
     public ScreenTranslator? Translator { get; private set; }
     public TranslationModel Model { get; private set; } = ModelCatalog.DefaultTranslation;
-    public bool OnGpu { get; private set; }
+    public bool OnGpu => _translator is { OnGpu: true };
+    public SpeedTest? Speed => _translator?.Speed;
 
-    public async Task LoadAsync(TranslationModel model, bool useGpu, IProgress<DownloadProgress> progress, Action loading, CancellationToken cancellation)
+    /// <summary>Raised on a background thread when a running translation moves from the GPU to the CPU.</summary>
+    public event Action<Exception>? FallingBack;
+
+    public async Task LoadAsync(TranslationModel model, bool pickFastest, IProgress<DownloadProgress> progress, Action loading, CancellationToken cancellation)
     {
         Unload();
         await _store.EnsureAsync([.. ModelCatalog.Ocr, model.File], progress, cancellation);
@@ -34,8 +38,16 @@ internal sealed class Engine : IDisposable
         await Task.Run(async () =>
         {
             _ocr ??= new OcrEngine(_store.Root);
-            OnGpu = useGpu && NativeApi.llama_supports_gpu_offload();
-            _translator = await LlamaTranslator.LoadAsync(_store.PathOf(model.File), LlamaOptions.For(OnGpu), cancellation);
+            string path = _store.PathOf(model.File);
+            _translator = pickFastest && NativeApi.llama_supports_gpu_offload()
+                ? await AdaptiveTranslator.LoadFastestAsync(path, cancellation)
+                : await AdaptiveTranslator.LoadCpuOnlyAsync(path, cancellation);
+            _translator.FallingBack += reason =>
+            {
+                Log.Write($"Moving from GPU to CPU: {reason}");
+                FallingBack?.Invoke(reason);
+            };
+            Log.Write($"Running on {(OnGpu ? "GPU" : "CPU")}, {Speed?.ToString() ?? "no comparison"}");
         }, cancellation);
         Model = model;
         Translator = new ScreenTranslator(_ocr!, _glossary, _translator!);

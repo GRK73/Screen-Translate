@@ -50,6 +50,12 @@ internal sealed class OverlaySession
         }
     }
 
+    public void ShowProgress(string message)
+    {
+        _notice++;
+        if (!_cancel.IsCancellationRequested) _overlay.SetStatus(message);
+    }
+
     public async void Notify(string message)
     {
         int notice = ++_notice;

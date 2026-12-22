@@ -24,7 +24,7 @@
 
         <Separator Margin="0,18,0,14"/>
         <ComboBox x:Name="ModelBox" DisplayMemberPath="DisplayName" IsEnabled="False" SelectionChanged="OnSettingsChanged"/>
-        <CheckBox x:Name="GpuBox" Margin="0,10,0,0" Content="그래픽카드 사용" IsEnabled="False" Click="OnSettingsChanged"/>
+        <CheckBox x:Name="GpuBox" Margin="0,10,0,0" Content="그래픽카드와 CPU 중 빠른 쪽 자동 선택 (끄면 CPU만 사용)" IsEnabled="False" Click="OnSettingsChanged"/>
 
         <TextBlock x:Name="StatsText" Margin="0,16,0,0" FontSize="13" Foreground="#555" TextWrapping="Wrap"/>
         <TextBlock Margin="0,12,0,0" FontSize="13">

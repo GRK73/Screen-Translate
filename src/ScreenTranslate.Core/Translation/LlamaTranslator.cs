@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LLama;
 using LLama.Batched;
 using LLama.Common;
@@ -28,6 +29,7 @@ public sealed class LlamaTranslator : ITranslator
         "[Source Text]\n";
 
     private const int MaxSourceTokens = 700;
+    private static readonly TimeSpan SpeedWindow = TimeSpan.FromSeconds(2);
 
     private readonly LLamaWeights _weights;
     private readonly BatchedExecutor _executor;
@@ -35,6 +37,7 @@ public sealed class LlamaTranslator : ITranslator
     private readonly LLamaToken[] _promptEnd;
     private readonly int _parallel;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private long _evaluated;
 
     private LlamaTranslator(LLamaWeights weights, BatchedExecutor executor, Conversation prefix, int parallel)
     {
@@ -56,6 +59,9 @@ public sealed class LlamaTranslator : ITranslator
             SeqMax = (uint)options.Parallel + 1,
             KVUnified = true,
             GpuLayerCount = options.UseGpu ? 999 : 0,
+            // Without this, llama.cpp still sends long prompts to the GPU when no layer is on it.
+            OpOffload = options.UseGpu,
+            NoKqvOffload = !options.UseGpu,
             // Hyper-threads slow llama.cpp down, so use physical cores where there are plenty.
             Threads = cores > 4 ? cores / 2 : cores,
             BatchThreads = cores > 4 ? cores / 2 : cores,
@@ -76,6 +82,21 @@ public sealed class LlamaTranslator : ITranslator
         }
     }
 
+    /// <summary>Tokens per second below which a translation stops with <see cref="TranslatorTooSlowException"/>.</summary>
+    internal double MinimumSpeed { get; set; }
+
+    /// <summary>Times one short sentence.</summary>
+    internal async Task<(TimeSpan Time, double TokensPerSecond)> MeasureAsync(CancellationToken cancellation)
+    {
+        string[] sentence = ["Your changes have been saved."];
+        // The first run is not timed because a GPU compiles its programs during it.
+        await TranslateAsync(sentence, (_, _) => { }, cancellation);
+        long before = _evaluated;
+        var clock = Stopwatch.StartNew();
+        await TranslateAsync(sentence, (_, _) => { }, cancellation);
+        return (clock.Elapsed, (_evaluated - before) / clock.Elapsed.TotalSeconds);
+    }
+
     private LLamaToken[] Tokenize(string text, bool special) => _weights.Tokenize(text, false, special, System.Text.Encoding.UTF8);
 
     public async Task TranslateAsync(IReadOnlyList<string> texts, Action<int, string> onTranslated, CancellationToken cancellation)
@@ -85,9 +106,12 @@ public sealed class LlamaTranslator : ITranslator
         try
         {
             int next = 0;
+            var window = Stopwatch.StartNew();
+            long windowStart = _evaluated;
             while (next < texts.Count || active.Count > 0)
             {
                 while (active.Count < _parallel && next < texts.Count) active.Add(Start(next, texts[next++]));
+                _evaluated += _executor.BatchedTokenCount;
                 await InferAsync(_executor, cancellation);
 
                 for (int i = active.Count - 1; i >= 0; i--)
@@ -106,12 +130,24 @@ public sealed class LlamaTranslator : ITranslator
                     job.Dispose();
                     onTranslated(job.Index, result);
                 }
+
+                if (window.Elapsed < SpeedWindow || active.Count == 0) continue;
+                double speed = (_evaluated - windowStart) / window.Elapsed.TotalSeconds;
+                if (speed < MinimumSpeed) throw new TranslatorTooSlowException(speed, MinimumSpeed);
+                window.Restart();
+                windowStart = _evaluated;
             }
         }
         finally
         {
-            foreach (var job in active) job.Dispose();
-            _gate.Release();
+            try
+            {
+                foreach (var job in active) job.Dispose();
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
     }
 
