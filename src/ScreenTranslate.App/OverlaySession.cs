@@ -1,51 +1,106 @@
+using System.Diagnostics;
 using ScreenTranslate.Core;
+using ScreenTranslate.Core.Imaging;
+using ScreenTranslate.Core.Live;
 
 namespace ScreenTranslate.App;
 
-/// <summary>One "translate this screen" run: from the capture until the overlay is closed.</summary>
+/// <summary>Translation of one monitor from switching it on until switching it off.</summary>
 internal sealed class OverlaySession
 {
+    // Looking more often than 60 times a second gains nothing.
+    private const int MinimumInterval = 16, WaitTime = 40;
+
     private readonly CancellationTokenSource _cancel = new();
+    private readonly PixelRect _monitor;
     private readonly OverlayWindow _overlay;
+    private readonly LiveTranslation _live;
+    private readonly Task _watching;
     private int _notice;
 
     public OverlaySession(ScreenTranslator translator)
     {
-        var monitor = ScreenCapture.MonitorUnderCursor();
-        var image = ScreenCapture.Capture(monitor);
-        Native.GetCursorPos(out var cursor);
-        _overlay = new OverlayWindow(monitor);
-        _overlay.ShowOnMonitor();
-        Completion = RunAsync(translator, image, (cursor.X - monitor.X, cursor.Y - monitor.Y));
+        _monitor = ScreenCapture.MonitorUnderCursor();
+        _overlay = new OverlayWindow(_monitor);
+        _overlay.SetStatus("번역 중...");
+        _live = translator.Start(_monitor.Width, _monitor.Height, MousePosition,
+            block => Post(() => _overlay.Add(block)), block => Post(() => _overlay.Remove(block)), _cancel.Token);
+        _watching = Task.Factory.StartNew(Watch, TaskCreationOptions.LongRunning);
+        Completion = ReportAsync();
     }
 
-    /// <summary>Statistics once everything is translated, or null when the run was closed or failed.</summary>
+    /// <summary>Statistics once the initial screen is translated, or null when the run was closed or failed.</summary>
     public Task<TranslationStats?> Completion { get; }
 
     public TranslatedBlock? Hovered => _overlay.Hovered;
 
-    private async Task<TranslationStats?> RunAsync(ScreenTranslator translator, Core.Imaging.ScreenImage image, (double, double) focus)
+    public IReadOnlyList<TranslatedBlock> Shown => _overlay.Shown;
+
+    public LiveStats Stats => _live.Stats;
+
+    private (double, double) MousePosition()
     {
-        _overlay.SetStatus("번역 중...");
+        Native.GetCursorPos(out var cursor);
+        return (cursor.X - _monitor.X, cursor.Y - _monitor.Y);
+    }
+
+    private void Post(Action action) => _overlay.Dispatcher.InvokeAsync(() =>
+    {
+        if (!_cancel.IsCancellationRequested) action();
+    });
+
+    private void Watch()
+    {
         try
         {
-            var stats = await translator.TranslateAsync(image, focus, block => _overlay.Dispatcher.InvokeAsync(() =>
+            long start = Stopwatch.GetTimestamp();
+            using var source = ScreenSource.Open(_monitor);
+            var opened = Stopwatch.GetElapsedTime(start);
+            var areas = source.Next(_live.Frame, WaitTime);
+            Log.Write($"Capture: {source.Name}, opened in {opened.TotalMilliseconds:F1} ms, first image after {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
+            _live.Update(areas);
+            // Only now, so that the overlay cannot be part of the first image.
+            _overlay.Dispatcher.InvokeAsync(() => { if (!_cancel.IsCancellationRequested) _overlay.ShowOnMonitor(); }).Wait();
+            // An overlay that shows up in the captured image would be translated again and again.
+            if (!_overlay.IsHiddenFromCapture) return;
+
+            int copies = 0;
+            var copyTime = TimeSpan.Zero;
+            while (!_cancel.IsCancellationRequested)
             {
-                if (!_cancel.IsCancellationRequested) _overlay.Add(block);
-            }), _cancel.Token);
-            Log.Write(stats.ToString());
-            int shown = stats.FromGlossary + stats.FromCache + stats.FromModel;
-            Notify(shown == 0 ? "번역할 글자를 찾지 못했습니다." : $"번역 완료 · {stats.Total.TotalSeconds:F1}초");
-            return stats;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
+                long before = Stopwatch.GetTimestamp();
+                areas = source.Next(_live.Frame, WaitTime);
+                if (areas.Count > 0) (copies, copyTime) = (copies + 1, copyTime + source.LastCopyTime);
+                _live.Update(areas);
+                int rest = MinimumInterval - (int)Stopwatch.GetElapsedTime(before).TotalMilliseconds;
+                if (rest > 0) Thread.Sleep(rest);
+            }
+            Log.Write($"{_live.Stats}, average copy {copyTime.TotalMilliseconds / Math.Max(1, copies):F2} ms");
         }
         catch (Exception e)
         {
             Log.Write(e.ToString());
-            if (!_cancel.IsCancellationRequested) _overlay.SetStatus($"번역하지 못했습니다: {e.Message}");
+            Post(() =>
+            {
+                _overlay.ShowOnMonitor();
+                _overlay.SetStatus($"화면 번역이 멈췄습니다: {e.Message}");
+            });
+        }
+    }
+
+    private async Task<TranslationStats?> ReportAsync()
+    {
+        try
+        {
+            var stats = await _live.FirstPass;
+            Log.Write(stats.ToString());
+            int shown = stats.FromGlossary + stats.FromCache + stats.FromModel;
+            Notify(shown == 0 ? "번역할 글자를 찾지 못했습니다. 화면이 바뀌면 다시 봅니다." : $"번역 완료 · {stats.Total.TotalSeconds:F1}초");
+            return stats;
+        }
+        catch (Exception)
+        {
+            // The watching loop reports failures; a closed session has nothing to report.
             return null;
         }
     }
@@ -64,10 +119,20 @@ internal sealed class OverlaySession
         if (notice == _notice && !_cancel.IsCancellationRequested) _overlay.SetStatus(null);
     }
 
+    /// <summary>Stops following the screen but leaves the overlay open, now visible to screenshots.</summary>
+    public async Task FreezeAsync()
+    {
+        _cancel.Cancel();
+        await _watching;
+        await _live.StopAsync();
+        _overlay.SetHiddenFromCapture(false);
+    }
+
     public async Task CloseAsync()
     {
         _cancel.Cancel();
         _overlay.Close();
-        await Completion;
+        await _watching;
+        await _live.StopAsync();
     }
 }

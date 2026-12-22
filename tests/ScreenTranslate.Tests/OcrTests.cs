@@ -7,7 +7,8 @@ using SkiaSharp;
 namespace ScreenTranslate.Tests;
 
 /// <summary>Reads a real screenshot with the real models (about 45 MB, downloaded on the first run).</summary>
-public sealed class OcrTests(OcrTests.Models models) : IClassFixture<OcrTests.Models>
+[Collection("OCR")]
+public sealed class OcrTests(OcrTests.Models models)
 {
     [Fact]
     public void ReadsForeignTextAndLeavesKoreanOut()
@@ -48,3 +49,6 @@ public sealed class OcrTests(OcrTests.Models models) : IClassFixture<OcrTests.Mo
         }
     }
 }
+
+[CollectionDefinition("OCR")]
+public sealed class OcrCollection : ICollectionFixture<OcrTests.Models>;

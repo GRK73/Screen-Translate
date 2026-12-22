@@ -85,18 +85,24 @@ public sealed class AdaptiveTranslator : ITranslator
     private static Task<LlamaTranslator> LoadCpuAsync(string modelPath, CancellationToken cancellation) =>
         LlamaTranslator.LoadAsync(modelPath, LlamaOptions.For(useGpu: false), cancellation);
 
-    public async Task TranslateAsync(IReadOnlyList<string> texts, Action<int, string> onTranslated, CancellationToken cancellation)
+    public async Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         try
         {
-            var done = new bool[texts.Count];
+            // Texts the translator has taken but not finished, which are the ones to hand over.
+            var open = new List<string>();
             try
             {
-                await _current.TranslateAsync(texts, (index, korean) =>
+                await _current.TranslateAsync(() =>
                 {
-                    done[index] = true;
-                    onTranslated(index, korean);
+                    if (next() is not { } text) return null;
+                    open.Add(text);
+                    return text;
+                }, (text, korean) =>
+                {
+                    open.Remove(text);
+                    onTranslated(text, korean);
                 }, cancellation);
                 return;
             }
@@ -110,8 +116,8 @@ public sealed class AdaptiveTranslator : ITranslator
             (var old, _current) = (_current, fallback);
             old.Dispose();
 
-            var rest = Enumerable.Range(0, texts.Count).Where(i => !done[i]).ToList();
-            await _current.TranslateAsync(rest.ConvertAll(i => texts[i]), (index, korean) => onTranslated(rest[index], korean), cancellation);
+            var rest = new Queue<string>(open);
+            await _current.TranslateAsync(() => rest.TryDequeue(out var text) ? text : next(), onTranslated, cancellation);
         }
         finally
         {

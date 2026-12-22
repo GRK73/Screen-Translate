@@ -15,18 +15,18 @@ public class AdaptiveTranslatorTests
         var reasons = new List<Exception>();
         translator.FallingBack += reasons.Add;
 
-        var results = new List<(int, string)>();
-        await translator.TranslateAsync(Texts, (i, korean) => results.Add((i, korean)), default);
+        var results = new List<string>();
+        await translator.TranslateAsync(Texts, (_, korean) => results.Add(korean), default);
 
-        // The GPU finished the last two sentences first; only the others move over, under their own numbers.
-        Assert.Equal([(3, "gpu:d"), (2, "gpu:c"), (1, "cpu:b"), (0, "cpu:a")], results);
+        // The GPU had taken all three first sentences and finished two; the third moves over, then the rest follows.
+        Assert.Equal(["gpu:a", "gpu:b", "cpu:c", "cpu:d"], results);
         Assert.Single(reasons);
         Assert.True(gpu.Disposed);
         Assert.False(translator.OnGpu);
 
         results.Clear();
-        await translator.TranslateAsync(["e"], (i, korean) => results.Add((i, korean)), default);
-        Assert.Equal([(0, "cpu:e")], results);
+        await translator.TranslateAsync(["e"], (_, korean) => results.Add(korean), default);
+        Assert.Equal(["cpu:e"], results);
         Assert.Single(reasons);
     }
 
@@ -58,13 +58,13 @@ public class AdaptiveTranslatorTests
     {
         public bool Disposed { get; private set; }
 
-        public Task TranslateAsync(IReadOnlyList<string> texts, Action<int, string> onTranslated, CancellationToken cancellation)
+        public Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
         {
-            for (int i = texts.Count - 1, finished = 0; i >= 0; i--, finished++)
+            for (int finished = 0; next() is { } text; finished++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (finished == failAfter) throw new InvalidOperationException("device lost");
-                onTranslated(i, $"{name}:{texts[i]}");
+                onTranslated(text, $"{name}:{text}");
             }
             return Task.CompletedTask;
         }

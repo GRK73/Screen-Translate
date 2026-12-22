@@ -36,6 +36,8 @@ internal static class SmokeTest
 
             var session = new OverlaySession(engine.Translator!);
             var stats = await session.Completion;
+            bool followed = await FollowsChangesAsync(session, stage);
+            await session.FreezeAsync();
             await Task.Delay(1000);
             Save(ScreenCapture.Capture(monitor), result);
             await session.CloseAsync();
@@ -43,7 +45,7 @@ internal static class SmokeTest
             if (stats is { FromModel: > 0 })
             {
                 Log.Write(MainWindow.Describe(stats));
-                exitCode = 0;
+                exitCode = followed ? 0 : 2;
             }
         }
         catch (Exception e)
@@ -51,6 +53,43 @@ internal static class SmokeTest
             Log.Write(e.ToString());
         }
         Application.Current.Shutdown(exitCode);
+    }
+
+    /// <summary>Changes the picture while the translation is on and checks what is read again.</summary>
+    private static async Task<bool> FollowsChangesAsync(OverlaySession session, Window stage)
+    {
+        await Task.Delay(1500);
+        int reads = session.Stats.Reads;
+        await Task.Delay(2000);
+        Log.Write($"Unchanged screen for 2 s: {session.Stats.Reads - reads} reads");
+        bool quiet = session.Stats.Reads == reads;
+
+        var picture = (UIElement)stage.Content;
+        stage.Content = null;
+        var text = new TextBlock
+        {
+            Text = "Save changes", FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 300, 0, 0),
+        };
+        var grid = new Grid();
+        grid.Children.Add(picture);
+        stage.Content = grid;
+        await Task.Delay(2500);
+
+        grid.Children.Add(text);
+        bool appeared = await Until("New text translated", () => session.Shown.Any(b => b.Original == "Save changes"));
+        grid.Children.Remove(text);
+        bool vanished = await Until("Removed text hidden", () => session.Shown.All(b => b.Original != "Save changes"));
+        Log.Write(session.Stats.ToString());
+        return quiet && appeared && vanished;
+
+        static async Task<bool> Until(string what, Func<bool> condition)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!condition() && clock.ElapsedMilliseconds < 8000) await Task.Delay(5);
+            Log.Write($"{what}: {(condition() ? $"after {clock.ElapsedMilliseconds} ms" : "never")}");
+            return condition();
+        }
     }
 
     private static void Save(Core.Imaging.ScreenImage image, string path)

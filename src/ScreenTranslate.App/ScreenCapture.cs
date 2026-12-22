@@ -16,6 +16,13 @@ internal static class ScreenCapture
 
     public static ScreenImage Capture(PixelRect area)
     {
+        var image = new ScreenImage(area.Width, area.Height, new byte[area.Width * area.Height * 4]);
+        CaptureInto(area, image);
+        return image;
+    }
+
+    public static void CaptureInto(PixelRect area, ScreenImage image)
+    {
         nint screen = Native.GetDC(0), memory = Native.CreateCompatibleDC(screen), bitmap = 0, previous = 0;
         try
         {
@@ -28,9 +35,7 @@ internal static class ScreenCapture
             previous = Native.SelectObject(memory, bitmap);
             if (!Native.BitBlt(memory, 0, 0, area.Width, area.Height, screen, area.X, area.Y, Native.SrcCopy | Native.CaptureBlt))
                 throw new Win32Exception();
-            var pixels = new byte[area.Width * area.Height * 4];
-            Marshal.Copy(bits, pixels, 0, pixels.Length);
-            return new ScreenImage(area.Width, area.Height, pixels);
+            Marshal.Copy(bits, image.Pixels, 0, image.Pixels.Length);
         }
         finally
         {

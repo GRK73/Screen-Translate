@@ -20,7 +20,7 @@ internal sealed class OverlayWindow : Window
 
     private readonly PixelRect _monitor;
     private readonly Canvas _canvas = new();
-    private readonly List<(TranslatedBlock Block, Rect Area)> _blocks = [];
+    private readonly List<(TranslatedBlock Block, Rect Area, UIElement Label)> _blocks = [];
     private readonly Border _original;
     private readonly TextBlock _originalText;
     private readonly Border _status;
@@ -52,12 +52,25 @@ internal sealed class OverlayWindow : Window
 
     public TranslatedBlock? Hovered { get; private set; }
 
+    public IReadOnlyList<TranslatedBlock> Shown => _blocks.ConvertAll(b => b.Block);
+
+    /// <summary>Whether screen captures, our own included, see what is behind this window instead of the window.</summary>
+    public bool IsHiddenFromCapture { get; private set; }
+
+    public void SetHiddenFromCapture(bool hidden)
+    {
+        bool done = Native.SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, hidden ? Native.WdaExcludeFromCapture : Native.WdaNone);
+        IsHiddenFromCapture = hidden && done;
+        if (!done) Log.Write($"SetWindowDisplayAffinity failed: {System.Runtime.InteropServices.Marshal.GetLastPInvokeError()}");
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         nint handle = new WindowInteropHelper(this).Handle;
         Native.SetWindowLongPtr(handle, Native.GwlExStyle, Native.GetWindowLongPtr(handle, Native.GwlExStyle)
             | Native.WsExTransparent | Native.WsExLayered | Native.WsExToolWindow | Native.WsExNoActivate);
+        SetHiddenFromCapture(true);
     }
 
     /// <summary>Shows the window exactly over its monitor, whatever scaling that monitor uses.</summary>
@@ -88,8 +101,17 @@ internal sealed class OverlayWindow : Window
         text.Foreground = Brush(foreground);
         text.VerticalAlignment = VerticalAlignment.Center;
         text.TextAlignment = block.Centred ? TextAlignment.Center : TextAlignment.Left;
-        Place(new Border { Background = Brush(background), Child = text, Width = fit.Width, Height = fit.Height }, x, y);
-        _blocks.Add((block, new Rect(x, y, fit.Width, fit.Height)));
+        var label = new Border { Background = Brush(background), Child = text, Width = fit.Width, Height = fit.Height };
+        Place(label, x, y);
+        _blocks.Add((block, new Rect(x, y, fit.Width, fit.Height), label));
+    }
+
+    public void Remove(TranslatedBlock block)
+    {
+        int index = _blocks.FindIndex(b => ReferenceEquals(b.Block, block));
+        if (index < 0) return;
+        _canvas.Children.Remove(_blocks[index].Label);
+        _blocks.RemoveAt(index);
     }
 
     public void SetStatus(string? message)

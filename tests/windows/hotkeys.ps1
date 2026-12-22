@@ -21,7 +21,7 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$What) {
         Start-Sleep -Milliseconds 100
     }
 }
-function Pause([int]$Milliseconds) { $end = (Get-Date).AddMilliseconds($Milliseconds); Wait-Until { (Get-Date) -gt $end } 60 'pause' }
+function Pause([int]$Milliseconds) { $resume = (Get-Date).AddMilliseconds($Milliseconds); Wait-Until { (Get-Date) -gt $resume } 60 'pause' }
 function Press([char]$Key) {
     foreach ($k in 0x11, 0x12, [byte]$Key) { [Win.Input]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
     foreach ($k in [byte]$Key, 0x12, 0x11) { [Win.Input]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
@@ -50,19 +50,19 @@ try {
     Press 'T'
     Wait-Until { (Count-Log 'TranslationStats') -eq 1 } 90 'first translation'
     Pause 600
-    Save-Screen '2-translated'
 
     Press 'B'
     Wait-Until { Test-Path "$data/feedback.jsonl" } 10 'bad translation saved'
     Get-Content "$data/feedback.jsonl" -Encoding utf8
 
     Press 'T'
-    Pause 800
-    Save-Screen '3-hidden-again'
+    Wait-Until { (Count-Log 'LiveStats') -eq 1 } 10 'translation off'
 
     Press 'T'
     Wait-Until { (Count-Log 'TranslationStats') -eq 2 } 30 'second translation'
-    Select-String -Path $log -Pattern 'TranslationStats' | ForEach-Object Line
+    Press 'T'
+    Wait-Until { (Count-Log 'LiveStats') -eq 2 } 10 'translation off again'
+    Select-String -Path $log -Pattern 'TranslationStats|LiveStats|Capture:' | ForEach-Object Line
     if ($process.HasExited) { throw 'The app exited unexpectedly.' }
     if (Select-String -Path $log -Pattern 'Exception') { throw 'The log contains an exception.' }
 }

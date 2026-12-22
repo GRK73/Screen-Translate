@@ -8,6 +8,7 @@ internal static partial class Native
     public const int GwlExStyle = -20;
     public const nint WsExTransparent = 0x20, WsExToolWindow = 0x80, WsExLayered = 0x80000, WsExNoActivate = 0x8000000;
     public const nint HwndTopmost = -1;
+    public const uint WdaNone = 0, WdaExcludeFromCapture = 0x11;
     public const uint SwpNoActivate = 0x10, SwpShowWindow = 0x40;
     public const uint ModAlt = 1, ModControl = 2, ModNoRepeat = 0x4000;
     public const uint SrcCopy = 0x00CC0020, CaptureBlt = 0x40000000;
@@ -45,6 +46,10 @@ internal static partial class Native
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowDisplayAffinity(nint window, uint affinity);
 
     [LibraryImport("user32.dll")]
     public static partial nint GetDC(nint window);

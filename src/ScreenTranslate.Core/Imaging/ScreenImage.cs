@@ -16,6 +16,14 @@ public sealed class ScreenImage
         Pixels = pixels;
     }
 
+    public ScreenImage Crop(PixelRect area)
+    {
+        var pixels = new byte[area.Width * area.Height * 4];
+        for (int y = 0; y < area.Height; y++)
+            Pixels.AsSpan(((area.Y + y) * Width + area.X) * 4, area.Width * 4).CopyTo(pixels.AsSpan(y * area.Width * 4));
+        return new ScreenImage(area.Width, area.Height, pixels);
+    }
+
     /// <summary>
     /// Resamples a region into a planar BGR float tensor, applying (v / 255 - mean) / std.
     /// Shrinking averages the covered source pixels so thin strokes survive; enlarging is bilinear.

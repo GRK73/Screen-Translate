@@ -31,7 +31,7 @@ var engine = new ScreenTranslator(ocr, Glossary.LoadDefault(), translator);
 
 using var canvas = new SKCanvas(bitmap);
 using var typeface = SKFontManager.Default.MatchCharacter('한');
-var stats = await engine.TranslateAsync(image, (0, 0), block =>
+var stats = await engine.TranslateAsync(image, block =>
 {
     Console.WriteLine($"[{block.Source,-8}] {block.Original}\n        => {block.Korean}");
     Draw(block);

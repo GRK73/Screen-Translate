@@ -90,27 +90,27 @@ public sealed class LlamaTranslator : ITranslator
     {
         string[] sentence = ["Your changes have been saved."];
         // The first run is not timed because a GPU compiles its programs during it.
-        await TranslateAsync(sentence, (_, _) => { }, cancellation);
+        await this.TranslateAsync(sentence, (_, _) => { }, cancellation);
         long before = _evaluated;
         var clock = Stopwatch.StartNew();
-        await TranslateAsync(sentence, (_, _) => { }, cancellation);
+        await this.TranslateAsync(sentence, (_, _) => { }, cancellation);
         return (clock.Elapsed, (_evaluated - before) / clock.Elapsed.TotalSeconds);
     }
 
     private LLamaToken[] Tokenize(string text, bool special) => _weights.Tokenize(text, false, special, System.Text.Encoding.UTF8);
 
-    public async Task TranslateAsync(IReadOnlyList<string> texts, Action<int, string> onTranslated, CancellationToken cancellation)
+    public async Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         var active = new List<Job>();
         try
         {
-            int next = 0;
             var window = Stopwatch.StartNew();
             long windowStart = _evaluated;
-            while (next < texts.Count || active.Count > 0)
+            while (true)
             {
-                while (active.Count < _parallel && next < texts.Count) active.Add(Start(next, texts[next++]));
+                while (active.Count < _parallel && next() is { } text) active.Add(Start(text));
+                if (active.Count == 0) return;
                 _evaluated += _executor.BatchedTokenCount;
                 await InferAsync(_executor, cancellation);
 
@@ -128,7 +128,7 @@ public sealed class LlamaTranslator : ITranslator
                     active.RemoveAt(i);
                     string result = Clean(job.Decoder.Read());
                     job.Dispose();
-                    onTranslated(job.Index, result);
+                    onTranslated(job.Text, result);
                 }
 
                 if (window.Elapsed < SpeedWindow || active.Count == 0) continue;
@@ -151,7 +151,7 @@ public sealed class LlamaTranslator : ITranslator
         }
     }
 
-    private Job Start(int index, string text)
+    private Job Start(string text)
     {
         // Screen text is tokenized without special tokens, so it can never be read as prompt markup.
         var source = Tokenize(text, special: false);
@@ -159,7 +159,7 @@ public sealed class LlamaTranslator : ITranslator
         var conversation = _prefix.Fork();
         LLamaToken[] prompt = [.. source, .. _promptEnd];
         conversation.Prompt(prompt.AsSpan());
-        return new Job(index, conversation, new StreamingTokenDecoder(_executor.Context), source.Length * 3 + 24);
+        return new Job(text, conversation, new StreamingTokenDecoder(_executor.Context), source.Length * 3 + 24);
     }
 
     private static async Task InferAsync(BatchedExecutor executor, CancellationToken cancellation)
@@ -184,9 +184,9 @@ public sealed class LlamaTranslator : ITranslator
         _gate.Dispose();
     }
 
-    private sealed class Job(int index, Conversation conversation, StreamingTokenDecoder decoder, int budget) : IDisposable
+    private sealed class Job(string text, Conversation conversation, StreamingTokenDecoder decoder, int budget) : IDisposable
     {
-        public int Index { get; } = index;
+        public string Text { get; } = text;
         public Conversation Conversation { get; } = conversation;
         public StreamingTokenDecoder Decoder { get; } = decoder;
         public int Remaining { get; set; } = budget;

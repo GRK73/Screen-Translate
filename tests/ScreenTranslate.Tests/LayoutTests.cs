@@ -49,8 +49,8 @@ public class LayoutTests
         Paint(image, new PixelRect(10, 0, 130, 40), new Rgb(43, 82, 120));
         var block = new TextBlock("text", [new TextLine("text", 1, new PixelRect(20, 10, 100, 20), Script.Latin)], new PixelRect(20, 10, 100, 20), Script.Latin);
         var blue = new Rgb(43, 82, 120);
-        Assert.InRange(ScreenTranslator.FreeSpace(image, block, blue, 1), 10, 20);
-        Assert.InRange(ScreenTranslator.FreeSpace(image, block, blue, -1), 1, 10);
+        Assert.InRange(Surroundings.FreeSpace(image, block, blue, 1), 10, 20);
+        Assert.InRange(Surroundings.FreeSpace(image, block, blue, -1), 1, 10);
     }
 
     [Fact]

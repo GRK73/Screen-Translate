@@ -3,11 +3,18 @@ using ScreenTranslate.Core.Ocr;
 
 namespace ScreenTranslate.Core.Layout;
 
-public readonly record struct Rgb(byte R, byte G, byte B);
+public readonly record struct Rgb(byte R, byte G, byte B)
+{
+    public bool IsNear(Rgb o, int tolerance) =>
+        Math.Abs(R - o.R) <= tolerance && Math.Abs(G - o.G) <= tolerance && Math.Abs(B - o.B) <= tolerance;
+}
 
 /// <summary>Colours and font size of the original text, so the translation can blend in.</summary>
 public readonly record struct Appearance(Rgb Background, Rgb Foreground, double FontSize)
 {
+    public bool IsNear(Appearance o) =>
+        Background.IsNear(o.Background, 6) && Foreground.IsNear(o.Foreground, 16) && Math.Abs(FontSize - o.FontSize) <= 1;
+
     public static Appearance Sample(ScreenImage image, TextBlock block)
     {
         var line = block.Lines[0];

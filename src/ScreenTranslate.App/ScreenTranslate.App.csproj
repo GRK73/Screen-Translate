@@ -18,6 +18,7 @@
     <ProjectReference Include="../ScreenTranslate.Core/ScreenTranslate.Core.csproj" />
     <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.2" />
     <PackageReference Include="LLamaSharp.Backend.Vulkan.Windows" Version="1.1.2" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- Windows Forms is only used for the tray icon and the monitor list. -->
