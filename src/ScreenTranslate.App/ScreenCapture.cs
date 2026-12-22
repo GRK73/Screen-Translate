@@ -14,6 +14,14 @@ internal static class ScreenCapture
         return new PixelRect(b.X, b.Y, b.Width, b.Height);
     }
 
+    /// <summary>Display scaling of the monitor the mouse is on: 1.5 for 150 %.</summary>
+    public static double ScaleUnderCursor()
+    {
+        const uint nearest = 2;
+        Native.GetCursorPos(out var p);
+        return Native.GetDpiForMonitor(Native.MonitorFromPoint(p, nearest), 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
+    }
+
     public static ScreenImage Capture(PixelRect area)
     {
         var image = new ScreenImage(area.Width, area.Height, new byte[area.Width * area.Height * 4]);

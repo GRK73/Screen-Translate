@@ -85,7 +85,7 @@ public sealed class AdaptiveTranslator : ITranslator
     private static Task<LlamaTranslator> LoadCpuAsync(string modelPath, CancellationToken cancellation) =>
         LlamaTranslator.LoadAsync(modelPath, LlamaOptions.For(useGpu: false), cancellation);
 
-    public async Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
+    public async Task TranslateAsync(Func<string?> next, TranslationProgress onTranslated, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         try
@@ -99,10 +99,11 @@ public sealed class AdaptiveTranslator : ITranslator
                     if (next() is not { } text) return null;
                     open.Add(text);
                     return text;
-                }, (text, korean) =>
+                }, (text, korean, isComplete) =>
                 {
-                    open.Remove(text);
-                    onTranslated(text, korean);
+                    bool goOn = onTranslated(text, korean, isComplete);
+                    if (isComplete || !goOn) open.Remove(text);
+                    return goOn;
                 }, cancellation);
                 return;
             }

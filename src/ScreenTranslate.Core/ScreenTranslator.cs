@@ -9,11 +9,12 @@ namespace ScreenTranslate.Core;
 
 public enum TranslationSource { Glossary, Cache, Model }
 
+/// <param name="IsComplete">False while the model is still writing the translation.</param>
 /// <param name="FreeRight">Plain background to the right that a longer translation may use, in pixels.</param>
 /// <param name="FreeLeft">The same on the left, for labels with no room on the right.</param>
 /// <param name="FreeVertical">Plain background both above and below that a second line may use.</param>
 public sealed record TranslatedBlock(
-    string Original, string Korean, PixelRect Bounds, bool Centred,
+    string Original, string Korean, bool IsComplete, PixelRect Bounds, bool Centred,
     int FreeLeft, int FreeRight, int FreeVertical, Appearance Appearance, TranslationSource Source)
 {
     /// <summary>Position, size and font size for the translation, relative to the captured image.</summary>
@@ -25,6 +26,9 @@ public sealed record TranslatedBlock(
         return (Bounds.X - left, Bounds.Y - (fit.Height - Bounds.Height) / 2, fit);
     }
 }
+
+/// <summary>A block to take away, to show, or to show in place of another. Called on a worker thread.</summary>
+public delegate void BlockChange(TranslatedBlock? old, TranslatedBlock? now);
 
 /// <summary>What the first pass over the whole screen took.</summary>
 public sealed record TranslationStats(
@@ -39,16 +43,15 @@ public sealed class ScreenTranslator(OcrEngine ocr, Glossary glossary, ITranslat
 
     /// <summary>Starts translating a screen that keeps changing.</summary>
     /// <param name="focus">Blocks closest to this point (normally the mouse) are translated first.</param>
-    /// <param name="onShow">Called for every finished block, on a worker thread.</param>
-    /// <param name="onHide">Called when a shown block is no longer on the screen, on a worker thread.</param>
-    public LiveTranslation Start(int width, int height, Func<(double X, double Y)> focus,
-        Action<TranslatedBlock> onShow, Action<TranslatedBlock> onHide, CancellationToken cancellation) =>
-        new(ocr, glossary, translator, _cache, width, height, focus, onShow, onHide, cancellation);
+    /// <param name="displayScale">Windows display scaling, 1.5 for 150 %.</param>
+    public LiveTranslation Start(int width, int height, double displayScale, Func<(double X, double Y)> focus,
+        BlockChange onChange, CancellationToken cancellation) =>
+        new(ocr, glossary, translator, _cache, width, height, displayScale, focus, onChange, cancellation);
 
     /// <summary>Translates a single picture.</summary>
     public async Task<TranslationStats> TranslateAsync(ScreenImage image, Action<TranslatedBlock> onBlock, CancellationToken cancellation = default)
     {
-        var live = Start(image.Width, image.Height, () => (0, 0), onBlock, _ => { }, cancellation);
+        var live = Start(image.Width, image.Height, 1, () => (0, 0), (_, now) => { if (now is { IsComplete: true }) onBlock(now); }, cancellation);
         image.Pixels.CopyTo(live.Frame.Pixels, 0);
         live.Update([new PixelRect(0, 0, image.Width, image.Height)]);
         return await live.FirstPass;

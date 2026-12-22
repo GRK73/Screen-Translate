@@ -37,7 +37,11 @@ internal sealed class Engine : IDisposable
         loading();
         await Task.Run(async () =>
         {
-            _ocr ??= new OcrEngine(_store.Root);
+            if (_ocr is null)
+            {
+                _ocr = new OcrEngine(_store.Root);
+                _ocr.WarmUp();
+            }
             string path = _store.PathOf(model.File);
             _translator = pickFastest && NativeApi.llama_supports_gpu_offload()
                 ? await AdaptiveTranslator.LoadFastestAsync(path, cancellation)

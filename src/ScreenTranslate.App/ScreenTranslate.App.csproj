@@ -10,6 +10,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
+    <!-- Compiled ahead of time, so that the first translation does not wait for the compiler. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <!-- The manifest sets per-monitor DPI for WPF; Windows Forms opens no windows here. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>

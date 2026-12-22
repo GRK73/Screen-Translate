@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.ML.OnnxRuntime;
 using ScreenTranslate.Core.Imaging;
@@ -21,40 +22,116 @@ public sealed class OcrEngine : IDisposable
     private const float KoreanAccept = 0.75f;
     private const float MinimumConfidence = 0.7f;
 
-    private readonly SessionOptions _options;
     private readonly TextDetector _detector;
     private readonly TextRecognizer _main;
     private readonly TextRecognizer _korean;
 
     public OcrEngine(string modelRoot)
     {
-        _options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
-        _detector = new TextDetector(Path.Combine(modelRoot, ModelCatalog.Detector, "inference.onnx"), _options);
-        _main = new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.MainRecognizer), _options);
-        _korean = new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.KoreanRecognizer), _options);
+        _detector = new TextDetector(Path.Combine(modelRoot, ModelCatalog.Detector, "inference.onnx"));
+        _main = new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.MainRecognizer));
+        _korean = new TextRecognizer(Path.Combine(modelRoot, ModelCatalog.KoreanRecognizer));
     }
 
-    public OcrResult Read(ScreenImage image, CancellationToken cancellation = default)
+    internal static InferenceSession CreateSession(string model, int threads)
     {
-        var clock = Stopwatch.StartNew();
-        var boxes = _detector.Detect(image);
-        var detectTime = clock.Elapsed;
-        cancellation.ThrowIfCancellationRequested();
+        using var options = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR, IntraOpNumThreads = threads };
+        // By default idle threads keep spinning for a while, which takes cores from whatever runs next.
+        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        return new InferenceSession(model, options);
+    }
 
-        clock.Restart();
-        var results = _main.Recognize(image, boxes);
-        cancellation.ThrowIfCancellationRequested();
+    /// <summary>Runs everything once, because the first run of each model takes several times as long.</summary>
+    public void WarmUp()
+    {
+        var noise = new ScreenImage(640, 384, new byte[640 * 384 * 4]);
+        new Random(1).NextBytes(noise.Pixels);
+        _detector.Detect(noise);
+        foreach (var recognizer in new[] { _main, _korean })
+        {
+            Parallel.For(0, Cpu.PhysicalCores * 2, i => recognizer.Recognize(noise, new PixelRect(i % 8 * 8, i * 8 % 300, 400, 24), alone: false));
+            recognizer.Recognize(noise, new PixelRect(0, 340, 300, 24), alone: true);
+        }
+    }
 
-        var doubtful = Enumerable.Range(0, boxes.Count)
-            .Where(i => results[i].Confidence < MainAccept || results[i].MaxGap > SuspiciousGap).ToList();
-        var korean = _korean.Recognize(image, doubtful.ConvertAll(i => boxes[i]));
-        for (int k = 0; k < doubtful.Count; k++)
-            if (korean[k].Confidence >= KoreanAccept && Scripts.Count(korean[k].Text, Script.Hangul) > 0)
-                results[doubtful[k]] = korean[k];
+    /// <param name="displayScale">Windows display scaling, 1.5 for 150 %.</param>
+    /// <param name="focus">Lines closest to this point are read first.</param>
+    /// <param name="onGroup">
+    /// Receives lines as soon as all others that could belong to the same paragraph are read as well. Called on
+    /// several threads at once.
+    /// </param>
+    public OcrResult Read(ScreenImage image, double displayScale = 1, (double X, double Y) focus = default,
+        Action<List<TextLine>>? onGroup = null, CancellationToken cancellation = default)
+    {
+        using var run = new RunOptions();
+        using var stop = cancellation.Register(() => run.Terminate = true);
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            var boxes = _detector.Detect(image, displayScale, run);
+            var detectTime = clock.Elapsed;
+            cancellation.ThrowIfCancellationRequested();
 
-        var lines = boxes.Zip(results, Split).SelectMany(l => l)
-            .Where(l => l.Text.Length > 0 && l.Confidence >= MinimumConfidence).ToList();
-        return new OcrResult(lines, boxes.Count, detectTime, clock.Elapsed);
+            clock.Restart();
+            var lines = new List<TextLine>[boxes.Count];
+            var groups = Neighbours(boxes).ConvertAll(g => new Group(g, g.Count)).OrderBy(g => g.Boxes.Min(i => boxes[i].DistanceTo(focus))).ToList();
+            var work = groups.SelectMany(g => g.Boxes.Select(i => (Group: g, Box: i)));
+            if (boxes.Count <= Math.Max(1, Cpu.PhysicalCores / 4))
+                foreach (var (group, box) in work) ReadLine(group, box, alone: true);
+            else
+                Parallel.ForEach(Partitioner.Create(work, EnumerablePartitionerOptions.NoBuffering),
+                    new ParallelOptions { MaxDegreeOfParallelism = Cpu.PhysicalCores, CancellationToken = cancellation },
+                    w => ReadLine(w.Group, w.Box, alone: false));
+            return new OcrResult([.. lines.SelectMany(l => l)], boxes.Count, detectTime, clock.Elapsed);
+
+            void ReadLine(Group group, int box, bool alone)
+            {
+                lines[box] = this.ReadLine(image, boxes[box], alone, run);
+                if (Interlocked.Decrement(ref group.Unread) == 0) onGroup?.Invoke([.. group.Boxes.SelectMany(i => lines[i])]);
+            }
+        }
+        catch (Exception e) when (cancellation.IsCancellationRequested && e is OnnxRuntimeException or AggregateException)
+        {
+            throw new OperationCanceledException(cancellation);
+        }
+    }
+
+    private List<TextLine> ReadLine(ScreenImage image, PixelRect box, bool alone, RunOptions run)
+    {
+        var result = _main.Recognize(image, box, alone, run);
+        if (result.Confidence < MainAccept || result.MaxGap > SuspiciousGap)
+        {
+            var korean = _korean.Recognize(image, box, alone, run);
+            if (korean.Confidence >= KoreanAccept && Scripts.Count(korean.Text, Script.Hangul) > 0) result = korean;
+        }
+        return [.. Split(box, result).Where(l => l.Text.Length > 0 && l.Confidence >= MinimumConfidence)];
+    }
+
+    /// <summary>Groups boxes that are close enough above each other to be lines of one paragraph.</summary>
+    private static List<List<int>> Neighbours(List<PixelRect> boxes)
+    {
+        var parent = Enumerable.Range(0, boxes.Count).ToArray();
+        for (int i = 0; i < boxes.Count; i++)
+        for (int k = 0; k < i; k++)
+        {
+            PixelRect a = boxes[i], b = boxes[k];
+            int gap = Math.Max(a.Y, b.Y) - Math.Min(a.Bottom, b.Bottom);
+            // A little more generous than BlockBuilder, which decides in the end.
+            if (gap <= (a.Height + b.Height) * 0.3 && a.HorizontalOverlap(b) > 0) parent[Root(i)] = Root(k);
+        }
+        return [.. Enumerable.Range(0, boxes.Count).GroupBy(Root).Select(g => g.ToList())];
+
+        int Root(int i)
+        {
+            while (parent[i] != i) i = parent[i] = parent[parent[i]];
+            return i;
+        }
+    }
+
+    private sealed class Group(List<int> boxes, int unread)
+    {
+        public readonly List<int> Boxes = boxes;
+        public int Unread = unread;
     }
 
     /// <summary>
@@ -95,6 +172,5 @@ public sealed class OcrEngine : IDisposable
         _detector.Dispose();
         _main.Dispose();
         _korean.Dispose();
-        _options.Dispose();
     }
 }

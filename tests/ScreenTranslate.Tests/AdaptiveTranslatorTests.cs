@@ -16,7 +16,7 @@ public class AdaptiveTranslatorTests
         translator.FallingBack += reasons.Add;
 
         var results = new List<string>();
-        await translator.TranslateAsync(Texts, (_, korean) => results.Add(korean), default);
+        await translator.TranslateAsync(Texts, (_, korean, _) => { results.Add(korean); return true; }, default);
 
         // The GPU had taken all three first sentences and finished two; the third moves over, then the rest follows.
         Assert.Equal(["gpu:a", "gpu:b", "cpu:c", "cpu:d"], results);
@@ -25,7 +25,7 @@ public class AdaptiveTranslatorTests
         Assert.False(translator.OnGpu);
 
         results.Clear();
-        await translator.TranslateAsync(["e"], (_, korean) => results.Add(korean), default);
+        await translator.TranslateAsync(["e"], (_, korean, _) => { results.Add(korean); return true; }, default);
         Assert.Equal(["cpu:e"], results);
         Assert.Single(reasons);
     }
@@ -36,7 +36,7 @@ public class AdaptiveTranslatorTests
         using var translator = new AdaptiveTranslator(new Fake("gpu"), _ => throw new InvalidOperationException("must not load"), null);
         using var cancel = new CancellationTokenSource();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            translator.TranslateAsync(Texts, (_, _) => cancel.Cancel(), cancel.Token));
+            translator.TranslateAsync(Texts, (_, _, _) => { cancel.Cancel(); return true; }, cancel.Token));
         Assert.True(translator.OnGpu);
     }
 
@@ -44,7 +44,7 @@ public class AdaptiveTranslatorTests
     public async Task ReportsAFailureOfTheCpu()
     {
         using var translator = new AdaptiveTranslator(new Fake("cpu", failAfter: 0), null, null);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => translator.TranslateAsync(Texts, (_, _) => { }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => translator.TranslateAsync(Texts, (_, _, _) => true, default));
     }
 
     [Theory]
@@ -58,13 +58,13 @@ public class AdaptiveTranslatorTests
     {
         public bool Disposed { get; private set; }
 
-        public Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
+        public Task TranslateAsync(Func<string?> next, TranslationProgress onTranslated, CancellationToken cancellation)
         {
             for (int finished = 0; next() is { } text; finished++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (finished == failAfter) throw new InvalidOperationException("device lost");
-                onTranslated(text, $"{name}:{text}");
+                onTranslated(text, $"{name}:{text}", true);
             }
             return Task.CompletedTask;
         }

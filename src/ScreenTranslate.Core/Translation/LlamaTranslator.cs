@@ -1,9 +1,9 @@
 using System.Diagnostics;
+using System.Text;
 using LLama;
 using LLama.Batched;
 using LLama.Common;
 using LLama.Native;
-using LLama.Sampling;
 
 namespace ScreenTranslate.Core.Translation;
 
@@ -35,22 +35,21 @@ public sealed class LlamaTranslator : ITranslator
     private readonly BatchedExecutor _executor;
     private readonly Conversation _prefix;
     private readonly LLamaToken[] _promptEnd;
-    private readonly int _parallel;
+    private readonly LlamaOptions _options;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _evaluated;
 
-    private LlamaTranslator(LLamaWeights weights, BatchedExecutor executor, Conversation prefix, int parallel)
+    private LlamaTranslator(LLamaWeights weights, BatchedExecutor executor, Conversation prefix, LlamaOptions options)
     {
         _weights = weights;
         _executor = executor;
         _prefix = prefix;
-        _parallel = parallel;
+        _options = options;
         _promptEnd = Tokenize(PromptEnd, special: true);
     }
 
     public static async Task<LlamaTranslator> LoadAsync(string modelPath, LlamaOptions options, CancellationToken cancellation = default)
     {
-        int cores = Environment.ProcessorCount;
         var parameters = new ModelParams(modelPath)
         {
             ContextSize = 8192,
@@ -62,18 +61,19 @@ public sealed class LlamaTranslator : ITranslator
             // Without this, llama.cpp still sends long prompts to the GPU when no layer is on it.
             OpOffload = options.UseGpu,
             NoKqvOffload = !options.UseGpu,
-            // Hyper-threads slow llama.cpp down, so use physical cores where there are plenty.
-            Threads = cores > 4 ? cores / 2 : cores,
-            BatchThreads = cores > 4 ? cores / 2 : cores,
+            Threads = Cpu.FastCores,
+            BatchThreads = Cpu.FastCores,
         };
         var weights = await LLamaWeights.LoadFromFileAsync(parameters, cancellation);
         try
         {
             var executor = new BatchedExecutor(weights, parameters);
             var prefix = executor.Create();
-            prefix.Prompt(weights.Tokenize(PromptStart + Instruction, false, true, System.Text.Encoding.UTF8));
+            prefix.Prompt(weights.Tokenize(PromptStart + Instruction, false, true, Encoding.UTF8));
             await InferAsync(executor, cancellation);
-            return new LlamaTranslator(weights, executor, prefix, options.Parallel);
+            var translator = new LlamaTranslator(weights, executor, prefix, options);
+            if (!options.UseGpu && Cpu.FastCores < Cpu.PhysicalCores) await translator.ChooseThreadsAsync(cancellation);
+            return translator;
         }
         catch
         {
@@ -85,21 +85,39 @@ public sealed class LlamaTranslator : ITranslator
     /// <summary>Tokens per second below which a translation stops with <see cref="TranslatorTooSlowException"/>.</summary>
     internal double MinimumSpeed { get; set; }
 
+    /// <summary>
+    /// With performance and efficiency cores it depends on the processor whether the slower ones help or hold the
+    /// others up, so try both.
+    /// </summary>
+    private async Task ChooseThreadsAsync(CancellationToken cancellation)
+    {
+        var best = (Time: TimeSpan.MaxValue, Threads: 0);
+        foreach (int threads in new[] { Cpu.FastCores, Cpu.PhysicalCores })
+        {
+            Use(threads);
+            var time = (await MeasureAsync(cancellation)).Time;
+            if (time < best.Time) best = (time, threads);
+        }
+        Use(best.Threads);
+
+        void Use(int threads) => _executor.Context.GenerationThreads = _executor.Context.BatchThreads = threads;
+    }
+
     /// <summary>Times one short sentence.</summary>
     internal async Task<(TimeSpan Time, double TokensPerSecond)> MeasureAsync(CancellationToken cancellation)
     {
         string[] sentence = ["Your changes have been saved."];
         // The first run is not timed because a GPU compiles its programs during it.
-        await this.TranslateAsync(sentence, (_, _) => { }, cancellation);
+        await this.TranslateAsync(sentence, (_, _, _) => true, cancellation);
         long before = _evaluated;
         var clock = Stopwatch.StartNew();
-        await this.TranslateAsync(sentence, (_, _) => { }, cancellation);
+        await this.TranslateAsync(sentence, (_, _, _) => true, cancellation);
         return (clock.Elapsed, (_evaluated - before) / clock.Elapsed.TotalSeconds);
     }
 
-    private LLamaToken[] Tokenize(string text, bool special) => _weights.Tokenize(text, false, special, System.Text.Encoding.UTF8);
+    private LLamaToken[] Tokenize(string text, bool special) => _weights.Tokenize(text, false, special, Encoding.UTF8);
 
-    public async Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
+    public async Task TranslateAsync(Func<string?> next, TranslationProgress onTranslated, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         var active = new List<Job>();
@@ -109,8 +127,9 @@ public sealed class LlamaTranslator : ITranslator
             long windowStart = _evaluated;
             while (true)
             {
-                while (active.Count < _parallel && next() is { } text) active.Add(Start(text));
+                while (active.Count < _options.Parallel && next() is { } text) active.Add(Start(text));
                 if (active.Count == 0) return;
+                if (!_options.UseGpu) Cpu.WaitForUrgentWork(cancellation);
                 _evaluated += _executor.BatchedTokenCount;
                 await InferAsync(_executor, cancellation);
 
@@ -118,17 +137,31 @@ public sealed class LlamaTranslator : ITranslator
                 {
                     var job = active[i];
                     if (!job.Conversation.RequiresSampling) continue;
-                    var token = job.Conversation.Sample(job.Sampler);
+                    var token = job.Sampler.Pick(job.Conversation.Sample());
                     if (!token.IsEndOfGeneration(_weights.Vocab) && job.Remaining-- > 0)
                     {
                         job.Decoder.Add(token);
-                        job.Conversation.Prompt(token);
+                        job.Written.Append(job.Decoder.Read());
+                        // More than about 30 updates a second cannot be read anyway.
+                        bool goOn = true;
+                        if (job.SinceReport.ElapsedMilliseconds >= 30)
+                        {
+                            job.SinceReport.Restart();
+                            goOn = onTranslated(job.Text, CompleteWords(job.Written), false);
+                        }
+                        if (goOn)
+                        {
+                            job.Conversation.Prompt(token);
+                            continue;
+                        }
+                        active.RemoveAt(i);
+                        job.Dispose();
                         continue;
                     }
                     active.RemoveAt(i);
-                    string result = Clean(job.Decoder.Read());
+                    string result = Clean(job.Written.ToString());
                     job.Dispose();
-                    onTranslated(job.Text, result);
+                    onTranslated(job.Text, result, true);
                 }
 
                 if (window.Elapsed < SpeedWindow || active.Count == 0) continue;
@@ -142,6 +175,8 @@ public sealed class LlamaTranslator : ITranslator
         {
             try
             {
+                // Tokens still queued for these sentences would otherwise end up in the next translation.
+                if (cancellation.IsCancellationRequested) await InferAsync(_executor, CancellationToken.None);
                 foreach (var job in active) job.Dispose();
             }
             finally
@@ -172,6 +207,13 @@ public sealed class LlamaTranslator : ITranslator
         } while (executor.BatchedTokenCount > 0);
     }
 
+    private static string CompleteWords(StringBuilder written)
+    {
+        string text = written.ToString();
+        int end = text.LastIndexOf(' ');
+        return end < 0 ? "" : Clean(text[..end]);
+    }
+
     private static string Clean(string text) =>
         string.Join(' ', text.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
@@ -190,12 +232,10 @@ public sealed class LlamaTranslator : ITranslator
         public Conversation Conversation { get; } = conversation;
         public StreamingTokenDecoder Decoder { get; } = decoder;
         public int Remaining { get; set; } = budget;
-        public DefaultSamplingPipeline Sampler { get; } = new() { Temperature = 0, RepeatPenalty = 1.05f };
+        public GreedySampler Sampler { get; } = new();
+        public StringBuilder Written { get; } = new();
+        public Stopwatch SinceReport { get; } = Stopwatch.StartNew();
 
-        public void Dispose()
-        {
-            Conversation.Dispose();
-            Sampler.Dispose();
-        }
+        public void Dispose() => Conversation.Dispose();
     }
 }

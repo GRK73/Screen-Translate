@@ -52,6 +52,19 @@ internal static partial class Native
     public static partial bool SetWindowDisplayAffinity(nint window, uint affinity);
 
     [LibraryImport("user32.dll")]
+    public static partial nint MonitorFromPoint(Point point, uint flags);
+
+    [LibraryImport("shcore.dll")]
+    public static partial int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
+    /// <summary>Makes short waits end on time; by default Windows rounds them up to about 15 ms.</summary>
+    [LibraryImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
+    public static partial uint BeginPreciseWaits(uint milliseconds);
+
+    [LibraryImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+    public static partial uint EndPreciseWaits(uint milliseconds);
+
+    [LibraryImport("user32.dll")]
     public static partial nint GetDC(nint window);
 
     [LibraryImport("user32.dll")]

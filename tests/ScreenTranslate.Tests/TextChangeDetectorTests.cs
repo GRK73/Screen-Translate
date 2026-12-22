@@ -22,23 +22,49 @@ public class TextChangeDetectorTests
             Set(x, y, (byte)((x * 7 + seed * 3) % 5 == 0 ? 20 : 255));
     }
 
+    private List<PixelRect> TakeReady(long now) => _detector.TakeReady(now, out _).ConvertAll(a => a.Bounds);
+
     private void Set(int x, int y, byte value) => _pixels.AsSpan((y * Width + x) * 4, 3).Fill(value);
 
     [Fact]
     public void NothingHappensWhileTheScreenStaysTheSame()
     {
         Assert.False(_detector.Update(_pixels, Everything, 10));
-        Assert.Empty(_detector.TakeReady(1000));
+        Assert.Empty(TakeReady(1000));
     }
 
     [Fact]
-    public void NewTextIsHandedOnOnceItSettles()
+    public void AChangeAfterAQuietTimeIsHandedOnAtOnceAndFurtherOnesOnceTheySettle()
     {
         Write(Place, 1);
-        Assert.True(_detector.Update(_pixels, Everything, 10));
-        Assert.Empty(_detector.TakeReady(50));
-        Assert.Equal(Place, Assert.Single(_detector.TakeReady(200)));
-        Assert.Empty(_detector.TakeReady(2000));
+        Assert.True(_detector.Update(_pixels, Everything, 1000));
+        Assert.Equal(Place, Assert.Single(TakeReady(1000)));
+        Assert.Empty(TakeReady(1000));
+
+        Write(Place, 2);
+        _detector.Update(_pixels, Everything, 1016);
+        Assert.Empty(_detector.TakeReady(1016, out int nextCheck));
+        Assert.Equal(50, nextCheck);
+        Assert.Empty(TakeReady(1065));
+        Assert.Equal(Place, Assert.Single(TakeReady(1066)));
+        Assert.Empty(TakeReady(3000));
+    }
+
+    [Fact]
+    public void AnAreaThatWasNotReadAfterAllComesBack()
+    {
+        Write(Place, 1);
+        _detector.Update(_pixels, Everything, 1000);
+        var area = Assert.Single(_detector.TakeReady(1000, out _));
+        Assert.Equal(0, _detector.PendingShare(Place));
+
+        Write(Place with { Width = 32 }, 2);
+        _detector.Update(_pixels, Everything, 1100);
+        Assert.InRange(_detector.PendingShare(Place), 0.33, 0.34);
+        _detector.Return(area);
+        Assert.Equal(1, _detector.PendingShare(Place));
+        Assert.Empty(TakeReady(1149));
+        Assert.Equal(area with { IsSettled = true }, Assert.Single(_detector.TakeReady(1150, out _)));
     }
 
     [Fact]
@@ -47,7 +73,7 @@ public class TextChangeDetectorTests
         for (int y = 0; y < Height; y++)
         for (int x = 0; x < Width; x++) Set(x, y, (byte)(x * 255 / Width));
         Assert.False(_detector.Update(_pixels, Everything, 10));
-        Assert.Empty(_detector.TakeReady(1000));
+        Assert.Empty(TakeReady(1000));
     }
 
     [Fact]
@@ -55,13 +81,24 @@ public class TextChangeDetectorTests
     {
         Write(Place, 1);
         _detector.Update(_pixels, Everything, 10);
-        _detector.TakeReady(200);
+        TakeReady(200);
         _detector.SetText([Place], []);
 
         _pixels.AsSpan().Fill(255);
         Assert.True(_detector.Update(_pixels, Everything, 300));
         Assert.True(_detector.IsPending(Place));
-        Assert.Equal(Place, Assert.Single(_detector.TakeReady(500)));
+        Assert.Equal(Place, Assert.Single(TakeReady(500)));
+    }
+
+    [Fact]
+    public void TextThatDisappearsBeforeItWasReadIsNoticed()
+    {
+        Write(Place, 1);
+        var detector = new TextChangeDetector(Width, Height);
+        detector.Update(_pixels, Everything, 0);
+        _pixels.AsSpan().Fill(255);
+        Assert.True(detector.Update(_pixels, Everything, 100));
+        Assert.Equal(1, detector.PendingShare(Everything));
     }
 
     [Fact]
@@ -80,9 +117,9 @@ public class TextChangeDetectorTests
         {
             Write(Place, now / 16);
             _detector.Update(_pixels, Everything, now);
-            if (_detector.TakeReady(now).Count > 0) reads.Add(now);
+            if (TakeReady(now).Count > 0) reads.Add(now);
         }
-        Assert.InRange(reads.Count, 3, 3);
+        Assert.Equal(4, reads.Count);
 
         _detector.SetText([Place], [Place]);
         reads.Clear();
@@ -90,7 +127,7 @@ public class TextChangeDetectorTests
         {
             Write(Place, now / 16);
             _detector.Update(_pixels, Everything, now);
-            if (_detector.TakeReady(now).Count == 0) continue;
+            if (TakeReady(now).Count == 0) continue;
             reads.Add(now);
             _detector.SetText([Place], [Place]);
         }
@@ -103,6 +140,6 @@ public class TextChangeDetectorTests
         Write(Place, 1);
         Write(Place with { X = 480, Y = 256 }, 2);
         _detector.Update(_pixels, Everything, 10);
-        Assert.Equal(2, _detector.TakeReady(200).Count);
+        Assert.Equal(2, TakeReady(200).Count);
     }
 }

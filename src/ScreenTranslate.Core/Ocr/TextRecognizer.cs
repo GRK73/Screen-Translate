@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.IO.Hashing;
+using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using ScreenTranslate.Core.Imaging;
@@ -29,15 +32,21 @@ public sealed class TextRecognizer : IDisposable
 {
     private const int LineHeight = 48;
     private const int MaxLineWidth = 3200;
-    private const int MaxBatch = 8;
+    private const int MaxRemembered = 20_000;
     private static readonly float[] Half = [0.5f, 0.5f, 0.5f];
 
-    private readonly InferenceSession _session;
+    // One thread per line keeps all cores busy when there are many lines, which is a third faster than splitting every
+    // line over all cores. For a line on its own it is the other way round.
+    private readonly InferenceSession _perLine, _allCores;
     private readonly string[] _characters;
+    private readonly ConcurrentDictionary<UInt128, Recognition> _remembered = new();
+    private readonly RunOptions _defaultRun = new();
 
-    public TextRecognizer(string modelDirectory, SessionOptions options)
+    public TextRecognizer(string modelDirectory)
     {
-        _session = new InferenceSession(Path.Combine(modelDirectory, "inference.onnx"), options);
+        string model = Path.Combine(modelDirectory, "inference.onnx");
+        _perLine = OcrEngine.CreateSession(model, 1);
+        _allCores = OcrEngine.CreateSession(model, Cpu.PhysicalCores);
         _characters = LoadCharacters(Path.Combine(modelDirectory, "inference.yml"));
     }
 
@@ -51,31 +60,58 @@ public sealed class TextRecognizer : IDisposable
         return ["", .. dict, " "];
     }
 
-    public Recognition[] Recognize(ScreenImage image, IReadOnlyList<PixelRect> lines)
+    /// <param name="alone">Whether no other lines are read at the same time, so that all cores can work on this one.</param>
+    public Recognition Recognize(ScreenImage image, PixelRect line, bool alone, RunOptions? run = null)
     {
-        var output = new Recognition[lines.Count];
-        var widths = lines.Select(TargetWidth).ToArray();
-        // Batching lines of similar width keeps padding, and therefore wasted work, small.
-        var order = Enumerable.Range(0, lines.Count).OrderBy(i => widths[i]).ToArray();
-        foreach (var batch in order.Chunk(MaxBatch))
-        {
-            int width = (batch.Max(i => widths[i]) + 7) / 8 * 8;
-            var tensor = new DenseTensor<float>([batch.Length, 3, LineHeight, width]);
-            int size = 3 * LineHeight * width;
-            for (int b = 0; b < batch.Length; b++)
-                image.ResampleTo(lines[batch[b]], tensor.Buffer.Span.Slice(b * size, size), width, LineHeight,
-                    widths[batch[b]], LineHeight, Half, Half);
+        // The same line at another place, as after scrolling, needs no second look.
+        var key = Fingerprint(image, line);
+        if (_remembered.TryGetValue(key, out var known)) return known;
+        var result = Read(alone ? _allCores : _perLine, image, line, run);
+        if (_remembered.Count >= MaxRemembered) _remembered.Clear();
+        _remembered[key] = result;
+        return result;
+    }
 
-            using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_session.InputNames[0], tensor)]);
-            var probs = results[0].AsTensor<float>() as DenseTensor<float> ?? results[0].AsTensor<float>().ToDenseTensor();
-            int steps = probs.Dimensions[1], classes = probs.Dimensions[2];
-            if (classes != _characters.Length)
-                throw new InvalidDataException($"Model predicts {classes} classes but the dictionary has {_characters.Length}.");
-            for (int b = 0; b < batch.Length; b++)
-                output[batch[b]] = Decode(probs.Buffer.Span.Slice(b * steps * classes, steps * classes), steps, classes,
-                    (double)width / steps, widths[batch[b]]);
+    /// <summary>
+    /// Identifies a line by its inked area, because the detected box may shift by a pixel when the line moves.
+    /// </summary>
+    private static UInt128 Fingerprint(ScreenImage image, PixelRect line)
+    {
+        var background = MemoryMarshal.Cast<byte, uint>(image.Pixels.AsSpan())[line.Y * image.Width + line.X];
+        int top = -1, bottom = 0, left = line.Width, right = 0;
+        for (int y = 0; y < line.Height; y++)
+        {
+            var row = Row(y, 0, line.Width);
+            int first = row.IndexOfAnyExcept(background);
+            if (first < 0) continue;
+            if (top < 0) top = y;
+            bottom = y + 1;
+            left = Math.Min(left, first);
+            right = Math.Max(right, row.LastIndexOfAnyExcept(background) + 1);
         }
-        return output;
+        if (top < 0) (top, left) = (0, 0);
+
+        var hash = new XxHash128();
+        ReadOnlySpan<int> size = [right - left, bottom - top];
+        hash.Append(MemoryMarshal.AsBytes(size));
+        for (int y = top; y < bottom; y++) hash.Append(MemoryMarshal.AsBytes(Row(y, left, right - left)));
+        return hash.GetCurrentHashAsUInt128();
+
+        ReadOnlySpan<uint> Row(int y, int x, int width) =>
+            MemoryMarshal.Cast<byte, uint>(image.Pixels.AsSpan(((line.Y + y) * image.Width + line.X + x) * 4, width * 4));
+    }
+
+    private Recognition Read(InferenceSession session, ScreenImage image, PixelRect line, RunOptions? run)
+    {
+        int contentWidth = TargetWidth(line), width = (contentWidth + 7) / 8 * 8;
+        var tensor = new DenseTensor<float>([1, 3, LineHeight, width]);
+        image.ResampleTo(line, tensor.Buffer, width, LineHeight, contentWidth, LineHeight, Half, Half);
+        using var results = session.Run([NamedOnnxValue.CreateFromTensor(session.InputNames[0], tensor)], session.OutputNames, run ?? _defaultRun);
+        var probs = results[0].AsTensor<float>() as DenseTensor<float> ?? results[0].AsTensor<float>().ToDenseTensor();
+        int steps = probs.Dimensions[1], classes = probs.Dimensions[2];
+        if (classes != _characters.Length)
+            throw new InvalidDataException($"Model predicts {classes} classes but the dictionary has {_characters.Length}.");
+        return Decode(probs.Buffer.Span, steps, classes, (double)width / steps, contentWidth);
     }
 
     private static int TargetWidth(PixelRect line) =>
@@ -96,5 +132,10 @@ public sealed class TextRecognizer : IDisposable
         return new Recognition(glyphs, (float)contentWidth / LineHeight);
     }
 
-    public void Dispose() => _session.Dispose();
+    public void Dispose()
+    {
+        _perLine.Dispose();
+        _allCores.Dispose();
+        _defaultRun.Dispose();
+    }
 }

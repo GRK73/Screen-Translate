@@ -4,16 +4,21 @@ using ScreenTranslate.Core.Imaging;
 
 namespace ScreenTranslate.Core.Live;
 
+/// <param name="Since">When the oldest change in it happened.</param>
+/// <param name="IsSettled">False when it is read although it keeps changing.</param>
+public readonly record struct ChangedArea(PixelRect Bounds, long Since, bool IsSettled);
+
 /// <summary>
 /// Decides which parts of the screen are worth reading again. The screen is divided into tiles; for each tile a hash
 /// over every other pixel row is compared with the previous one. A changed tile only counts when there is or was text
-/// in it, and it is handed on once it stops changing, so scrolling and animations are not read frame by frame.
+/// in it. A change after a quiet time is handed on at once; when more follows, as in scrolling and animations, the
+/// area has to stand still for a moment first.
 /// </summary>
 public sealed class TextChangeDetector
 {
     public const int TileWidth = 32, TileHeight = 16;
 
-    private const long SettleTime = 120;
+    private const int SettleTime = 50, QuietTime = 300;
     // Something that never settles, such as subtitles over a video, is read at this interval instead...
     private const int BusyInterval = 1000;
     // ...which doubles up to this limit as long as there turns out to be nothing to translate.
@@ -23,8 +28,9 @@ public sealed class TextChangeDetector
 
     private readonly int _width, _height;
     private readonly ulong[] _hashes;
-    private readonly bool[] _hasText;
+    private readonly bool[] _hasText, _looksLikeText;
     private readonly bool[] _pending;
+    private readonly bool[] _sudden;
     private readonly long[] _firstChange, _lastChange;
     private readonly int[] _busyInterval;
     private bool _primed;
@@ -37,9 +43,12 @@ public sealed class TextChangeDetector
         int count = Columns * Rows;
         _hashes = new ulong[count];
         _hasText = new bool[count];
+        _looksLikeText = new bool[count];
         _pending = new bool[count];
+        _sudden = new bool[count];
         _firstChange = new long[count];
         _lastChange = new long[count];
+        Array.Fill(_lastChange, -QuietTime);
         _busyInterval = new int[count];
         Array.Fill(_busyInterval, BusyInterval);
     }
@@ -57,8 +66,12 @@ public sealed class TextChangeDetector
             ulong hash = Hash(pixels, tile);
             if (hash == _hashes[tile]) continue;
             _hashes[tile] = hash;
-            if (!_primed || !(_hasText[tile] || LooksLikeText(pixels, tile))) continue;
+            // What it looked like before counts too, because text may disappear before it was ever read.
+            bool hadText = _hasText[tile] || _looksLikeText[tile];
+            _looksLikeText[tile] = LooksLikeText(pixels, tile);
+            if (!_primed || !(hadText || _looksLikeText[tile])) continue;
             if (!_pending[tile]) _firstChange[tile] = now;
+            _sudden[tile] = now - _lastChange[tile] >= QuietTime;
             _pending[tile] = true;
             _lastChange[tile] = now;
             changed = true;
@@ -75,10 +88,37 @@ public sealed class TextChangeDetector
         return false;
     }
 
-    /// <summary>Areas that changed and are ready to be read. They count as unchanged afterwards.</summary>
-    public List<PixelRect> TakeReady(long now)
+    /// <summary>The share of the text in an area, from 0 to 1, that changed and has not been handed on yet.</summary>
+    public double PendingShare(PixelRect area)
     {
-        var ready = new List<PixelRect>();
+        int all = 0, pending = 0;
+        foreach (int tile in Tiles(area))
+        {
+            if (_pending[tile]) pending++;
+            if (_pending[tile] || _hasText[tile] || _looksLikeText[tile]) all++;
+        }
+        return all == 0 ? 0 : (double)pending / all;
+    }
+
+    /// <summary>Puts back an area that was handed on but not read after all.</summary>
+    public void Return(ChangedArea area)
+    {
+        foreach (int tile in Tiles(area.Bounds))
+        {
+            _firstChange[tile] = _pending[tile] ? Math.Min(_firstChange[tile], area.Since) : area.Since;
+            if (!_pending[tile]) _lastChange[tile] = area.Since;
+            _pending[tile] = true;
+            _sudden[tile] = false;
+        }
+    }
+
+    /// <summary>Areas that changed and are ready to be read. They count as unchanged afterwards.</summary>
+    /// <param name="nextCheck">Milliseconds until another area may become ready without any further change.</param>
+    public List<ChangedArea> TakeReady(long now, out int nextCheck)
+    {
+        nextCheck = int.MaxValue;
+        var ready = new List<ChangedArea>();
+        if (!_pending.AsSpan().Contains(true)) return ready;
         var visited = new bool[_pending.Length];
         var stack = new Stack<int>();
         var members = new List<int>();
@@ -90,6 +130,7 @@ public sealed class TextChangeDetector
             stack.Push(start);
             long first = long.MaxValue, last = 0;
             int interval = int.MaxValue;
+            bool sudden = true;
             int left = Columns, top = Rows, right = 0, bottom = 0;
             while (stack.Count > 0)
             {
@@ -98,6 +139,7 @@ public sealed class TextChangeDetector
                 first = Math.Min(first, _firstChange[tile]);
                 last = Math.Max(last, _lastChange[tile]);
                 interval = Math.Min(interval, _busyInterval[tile]);
+                sudden &= _sudden[tile];
                 (left, right) = (Math.Min(left, column), Math.Max(right, column + 1));
                 (top, bottom) = (Math.Min(top, row), Math.Max(bottom, row + 1));
                 // Tiles up to two apart belong together: words of one line, lines of one paragraph.
@@ -110,14 +152,19 @@ public sealed class TextChangeDetector
                     stack.Push(next);
                 }
             }
-            bool settled = now - last >= SettleTime;
-            if (!settled && now - first < interval) continue;
+            bool settled = sudden || now - last >= SettleTime;
+            if (!settled && now - first < interval)
+            {
+                nextCheck = (int)Math.Min(nextCheck, Math.Min(last + SettleTime, first + interval) - now);
+                continue;
+            }
             foreach (int tile in members)
             {
                 _pending[tile] = false;
                 _busyInterval[tile] = settled ? BusyInterval : Math.Min(MaxBusyInterval, interval * 2);
             }
-            ready.Add(PixelRect.FromEdges(left * TileWidth, top * TileHeight, right * TileWidth, bottom * TileHeight).Clamp(_width, _height));
+            ready.Add(new ChangedArea(PixelRect.FromEdges(left * TileWidth, top * TileHeight, right * TileWidth, bottom * TileHeight).Clamp(_width, _height),
+                first, settled));
         }
         return ready;
     }

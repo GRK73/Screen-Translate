@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ScreenTranslate.Core.Imaging;
 using ScreenTranslate.Core.Ocr;
 
@@ -26,47 +27,58 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
 
     private static Rgb DominantColour(ScreenImage image, PixelRect rect)
     {
-        Span<int> histogram = stackalloc int[4096];
-        ForEach(image, rect, histogram, static (h, _, r, g, b) => h[Bin(r, g, b)]++);
+        Span<int> count = stackalloc int[4096];
+        count.Clear();
+        for (int y = rect.Y; y < rect.Bottom; y++)
+            foreach (uint pixel in Row(image, rect, y)) count[Bin(pixel)]++;
         int best = 0;
-        for (int i = 1; i < histogram.Length; i++) if (histogram[i] > histogram[best]) best = i;
+        for (int i = 1; i < count.Length; i++) if (count[i] > count[best]) best = i;
 
-        Span<int> sum = stackalloc int[5];
-        sum[4] = best;
-        ForEach(image, rect, sum, static (s, _, r, g, b) =>
-        {
-            if (Bin(r, g, b) != s[4]) return;
-            s[0] += r; s[1] += g; s[2] += b; s[3]++;
-        });
-        int n = Math.Max(1, sum[3]);
-        return new Rgb((byte)(sum[0] / n), (byte)(sum[1] / n), (byte)(sum[2] / n));
+        long r = 0, g = 0, b = 0;
+        for (int y = rect.Y; y < rect.Bottom; y++)
+            foreach (uint pixel in Row(image, rect, y))
+            {
+                if (Bin(pixel) != best) continue;
+                r += pixel >> 16 & 0xFF;
+                g += pixel >> 8 & 0xFF;
+                b += pixel & 0xFF;
+            }
+        int n = Math.Max(1, count[best]);
+        return new Rgb((byte)(r / n), (byte)(g / n), (byte)(b / n));
     }
 
-    private static int Bin(int r, int g, int b) => (r >> 4) << 8 | (g >> 4) << 4 | b >> 4;
+    private static ReadOnlySpan<uint> Row(ScreenImage image, PixelRect rect, int y) =>
+        MemoryMarshal.Cast<byte, uint>(image.Pixels.AsSpan((y * image.Width + rect.X) * 4, rect.Width * 4));
+
+    private static int Bin(uint bgra) => (int)(bgra >> 12 & 0xF00 | bgra >> 8 & 0xF0 | bgra >> 4 & 0xF);
+
+    private static int SquaredDistance(uint bgra, Rgb from)
+    {
+        int dr = (int)(bgra >> 16 & 0xFF) - from.R, dg = (int)(bgra >> 8 & 0xFF) - from.G, db = (int)(bgra & 0xFF) - from.B;
+        return dr * dr + dg * dg + db * db;
+    }
 
     /// <summary>Glyph cores differ most from the background; antialiased edges lie in between and are ignored.</summary>
     private static Rgb FarthestColour(ScreenImage image, PixelRect rect, Rgb from, out double maximum)
     {
-        var pixels = new List<(double Distance, int R, int G, int B)>(rect.Width * rect.Height);
+        int farthest = 0;
         for (int y = rect.Y; y < rect.Bottom; y++)
-        for (int x = rect.X; x < rect.Right; x++)
-        {
-            int p = (y * image.Width + x) * 4;
-            int b = image.Pixels[p], g = image.Pixels[p + 1], r = image.Pixels[p + 2];
-            pixels.Add((Distance(r, g, b, from), r, g, b));
-        }
-        double top = pixels.Count == 0 ? 0 : pixels.Max(p => p.Distance);
-        maximum = top;
-        var core = pixels.Where(p => p.Distance >= top * 0.85).ToList();
-        if (top < 30 || core.Count == 0)
-            return from.R * 299 + from.G * 587 + from.B * 114 > 128000 ? new Rgb(20, 20, 20) : new Rgb(240, 240, 240);
-        return new Rgb((byte)core.Average(p => p.R), (byte)core.Average(p => p.G), (byte)core.Average(p => p.B));
-    }
+            foreach (uint pixel in Row(image, rect, y)) farthest = Math.Max(farthest, SquaredDistance(pixel, from));
+        maximum = Math.Sqrt(farthest);
+        if (maximum < 30) return from.R * 299 + from.G * 587 + from.B * 114 > 128000 ? new Rgb(20, 20, 20) : new Rgb(240, 240, 240);
 
-    private static double Distance(int r, int g, int b, Rgb from)
-    {
-        int dr = r - from.R, dg = g - from.G, db = b - from.B;
-        return Math.Sqrt(dr * dr + dg * dg + db * db);
+        double core = farthest * 0.85 * 0.85;
+        long r = 0, g = 0, b = 0, n = 0;
+        for (int y = rect.Y; y < rect.Bottom; y++)
+            foreach (uint pixel in Row(image, rect, y))
+            {
+                if (SquaredDistance(pixel, from) < core) continue;
+                r += pixel >> 16 & 0xFF;
+                g += pixel >> 8 & 0xFF;
+                b += pixel & 0xFF;
+                n++;
+            }
+        return new Rgb((byte)(r / n), (byte)(g / n), (byte)(b / n));
     }
 
     /// <summary>Derives the font size from the inked rows and from which parts of the em box the text can reach.</summary>
@@ -74,14 +86,12 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
     {
         var rect = line.Bounds;
         int first = -1, last = -1;
+        double threshold = contrast * contrast * 0.16;
         for (int y = rect.Y; y < rect.Bottom; y++)
         {
             int ink = 0;
-            for (int x = rect.X; x < rect.Right; x++)
-            {
-                int p = (y * image.Width + x) * 4;
-                if (Distance(image.Pixels[p + 2], image.Pixels[p + 1], image.Pixels[p], background) > contrast * 0.4) ink++;
-            }
+            foreach (uint pixel in Row(image, rect, y))
+                if (SquaredDistance(pixel, background) > threshold) ink++;
             // A full-width row is a border or underline, not text.
             if (ink == 0 || ink > rect.Width * 0.9) continue;
             if (first < 0) first = y;
@@ -99,17 +109,5 @@ public readonly record struct Appearance(Rgb Background, Rgb Foreground, double 
         bool tall = line.Text.Any(c => char.IsUpper(c) || char.IsDigit(c) || "bdfhklt".Contains(c));
         bool deep = line.Text.Any(c => "gjpqy,;()".Contains(c));
         return (tall ? 0.74 : 0.55) + (deep ? 0.21 : 0);
-    }
-
-    private delegate void PixelAction(Span<int> state, int index, int r, int g, int b);
-
-    private static void ForEach(ScreenImage image, PixelRect rect, Span<int> state, PixelAction action)
-    {
-        for (int y = rect.Y; y < rect.Bottom; y++)
-        for (int x = rect.X; x < rect.Right; x++)
-        {
-            int p = (y * image.Width + x) * 4;
-            action(state, p, image.Pixels[p + 2], image.Pixels[p + 1], image.Pixels[p]);
-        }
     }
 }

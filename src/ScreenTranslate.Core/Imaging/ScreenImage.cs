@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Numerics.Tensors;
+using System.Runtime.Intrinsics;
+
 namespace ScreenTranslate.Core.Imaging;
 
 /// <summary>A captured screen as tightly packed 32-bit BGRA pixels, top row first.</summary>
@@ -28,52 +32,65 @@ public sealed class ScreenImage
     /// Resamples a region into a planar BGR float tensor, applying (v / 255 - mean) / std.
     /// Shrinking averages the covered source pixels so thin strokes survive; enlarging is bilinear.
     /// </summary>
-    internal void ResampleTo(PixelRect source, Span<float> destination, int planeWidth, int planeHeight,
-        int targetWidth, int targetHeight, ReadOnlySpan<float> mean, ReadOnlySpan<float> std)
+    internal unsafe void ResampleTo(PixelRect source, Memory<float> destination, int planeWidth, int planeHeight,
+        int targetWidth, int targetHeight, float[] mean, float[] std)
     {
         var xs = Weights(source.X, source.Width, targetWidth, Width);
         var ys = Weights(source.Y, source.Height, targetHeight, Height);
-        int plane = planeWidth * planeHeight;
+        int plane = planeWidth * planeHeight, rowCount = ys.Last - ys.First + 1, rowSize = targetWidth * 3;
 
-        // Horizontal pass into a row cache, vertical pass on top of it.
-        var rows = new float[ys.Last - ys.First + 1][];
-        for (int r = 0; r < rows.Length; r++)
+        // Horizontal pass into a cache of planar rows, vertical pass on top of it.
+        var cache = ArrayPool<float>.Shared.Rent(rowCount * rowSize);
+        try
         {
-            var row = new float[targetWidth * 3];
-            int srcRow = (ys.First + r) * Width * 4;
-            for (int x = 0; x < targetWidth; x++)
+            Repeat(rowCount, r =>
             {
-                float b = 0, g = 0, rr = 0;
-                for (int k = xs.Start[x]; k < xs.Start[x + 1]; k++)
+                var row = cache.AsSpan(r * rowSize, rowSize);
+                fixed (float* start = row)
+                fixed (byte* pixels = &Pixels[(ys.First + r) * Width * 4])
                 {
-                    int p = srcRow + xs.Index[k] * 4;
-                    float w = xs.Weight[k];
-                    b += Pixels[p] * w;
-                    g += Pixels[p + 1] * w;
-                    rr += Pixels[p + 2] * w;
+                    float* b = start, g = start + targetWidth, red = g + targetWidth;
+                    for (int x = 0; x < targetWidth; x++)
+                    {
+                        var sum = Vector128<float>.Zero;
+                        for (int k = xs.Start[x]; k < xs.Start[x + 1]; k++)
+                        {
+                            var pixel = Vector128.CreateScalarUnsafe(*(uint*)(pixels + xs.Index[k] * 4)).AsByte();
+                            var wide = Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(pixel)).AsInt32());
+                            sum += wide * xs.Weight[k];
+                        }
+                        b[x] = sum[0];
+                        g[x] = sum[1];
+                        red[x] = sum[2];
+                    }
                 }
-                row[x * 3] = b;
-                row[x * 3 + 1] = g;
-                row[x * 3 + 2] = rr;
-            }
-            rows[r] = row;
+            });
+
+            Repeat(targetHeight, y =>
+            {
+                for (int c = 0; c < 3; c++)
+                {
+                    var target = destination.Span.Slice(c * plane + y * planeWidth, targetWidth);
+                    float scale = 1f / (255f * std[c]);
+                    target.Fill(-mean[c] / std[c]);
+                    for (int k = ys.Start[y]; k < ys.Start[y + 1]; k++)
+                        TensorPrimitives.MultiplyAdd(cache.AsSpan((ys.Index[k] - ys.First) * rowSize + c * targetWidth, targetWidth),
+                            ys.Weight[k] * scale, target, target);
+                }
+            });
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(cache);
         }
 
-        Span<float> scale = stackalloc float[3], offset = stackalloc float[3];
-        for (int c = 0; c < 3; c++)
+        // Lines of text are resampled side by side already; only a whole screen is worth splitting up.
+        void Repeat(int count, Action<int> action)
         {
-            scale[c] = 1f / (255f * std[c]);
-            offset[c] = -mean[c] / std[c];
-        }
-
-        for (int y = 0; y < targetHeight; y++)
-        for (int x = 0; x < targetWidth; x++)
-        for (int c = 0; c < 3; c++)
-        {
-            float v = 0;
-            for (int k = ys.Start[y]; k < ys.Start[y + 1]; k++)
-                v += rows[ys.Index[k] - ys.First][x * 3 + c] * ys.Weight[k];
-            destination[c * plane + y * planeWidth + x] = v * scale[c] + offset[c];
+            if (targetWidth * targetHeight > 200_000)
+                Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = Cpu.PhysicalCores }, action);
+            else
+                for (int i = 0; i < count; i++) action(i);
         }
     }
 

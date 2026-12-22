@@ -8,8 +8,8 @@ namespace ScreenTranslate.App;
 /// <summary>Translation of one monitor from switching it on until switching it off.</summary>
 internal sealed class OverlaySession
 {
-    // Looking more often than 60 times a second gains nothing.
-    private const int MinimumInterval = 16, WaitTime = 40;
+    // Enough for 120 pictures a second; more often would only cost computing time.
+    private const int MinimumInterval = 8;
 
     private readonly CancellationTokenSource _cancel = new();
     private readonly PixelRect _monitor;
@@ -23,8 +23,8 @@ internal sealed class OverlaySession
         _monitor = ScreenCapture.MonitorUnderCursor();
         _overlay = new OverlayWindow(_monitor);
         _overlay.SetStatus("번역 중...");
-        _live = translator.Start(_monitor.Width, _monitor.Height, MousePosition,
-            block => Post(() => _overlay.Add(block)), block => Post(() => _overlay.Remove(block)), _cancel.Token);
+        _live = translator.Start(_monitor.Width, _monitor.Height, ScreenCapture.ScaleUnderCursor(), MousePosition,
+            (old, now) => Post(() => _overlay.Replace(old, now)), _cancel.Token);
         _watching = Task.Factory.StartNew(Watch, TaskCreationOptions.LongRunning);
         Completion = ReportAsync();
     }
@@ -51,12 +51,15 @@ internal sealed class OverlaySession
 
     private void Watch()
     {
+        // Translating on the CPU uses all cores; noticing changes must not wait for that.
+        Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
+        Native.BeginPreciseWaits(1);
         try
         {
             long start = Stopwatch.GetTimestamp();
             using var source = ScreenSource.Open(_monitor);
             var opened = Stopwatch.GetElapsedTime(start);
-            var areas = source.Next(_live.Frame, WaitTime);
+            var areas = source.Next(_live.Frame, _live.NextCheck);
             Log.Write($"Capture: {source.Name}, opened in {opened.TotalMilliseconds:F1} ms, first image after {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
             _live.Update(areas);
             // Only now, so that the overlay cannot be part of the first image.
@@ -69,10 +72,11 @@ internal sealed class OverlaySession
             while (!_cancel.IsCancellationRequested)
             {
                 long before = Stopwatch.GetTimestamp();
-                areas = source.Next(_live.Frame, WaitTime);
-                if (areas.Count > 0) (copies, copyTime) = (copies + 1, copyTime + source.LastCopyTime);
+                areas = source.Next(_live.Frame, _live.NextCheck);
                 _live.Update(areas);
-                int rest = MinimumInterval - (int)Stopwatch.GetElapsedTime(before).TotalMilliseconds;
+                if (areas.Count == 0) continue;
+                (copies, copyTime) = (copies + 1, copyTime + source.LastCopyTime);
+                int rest = Math.Min(_live.NextCheck, MinimumInterval - (int)Stopwatch.GetElapsedTime(before).TotalMilliseconds);
                 if (rest > 0) Thread.Sleep(rest);
             }
             Log.Write($"{_live.Stats}, average copy {copyTime.TotalMilliseconds / Math.Max(1, copies):F2} ms");
@@ -85,6 +89,10 @@ internal sealed class OverlaySession
                 _overlay.ShowOnMonitor();
                 _overlay.SetStatus($"화면 번역이 멈췄습니다: {e.Message}");
             });
+        }
+        finally
+        {
+            Native.EndPreciseWaits(1);
         }
     }
 

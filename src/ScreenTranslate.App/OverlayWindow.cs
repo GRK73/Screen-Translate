@@ -92,7 +92,13 @@ internal sealed class OverlayWindow : Window
 
     private void ApplyScale(DpiScale dpi) => _canvas.LayoutTransform = new ScaleTransform(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
 
-    public void Add(TranslatedBlock block)
+    public void Replace(TranslatedBlock? old, TranslatedBlock? now)
+    {
+        if (old is not null) Remove(old);
+        if (now is not null) Add(now);
+    }
+
+    private void Add(TranslatedBlock block)
     {
         var (background, foreground, _) = block.Appearance;
         var (x, y, fit) = block.Fit(Measure);
@@ -106,7 +112,7 @@ internal sealed class OverlayWindow : Window
         _blocks.Add((block, new Rect(x, y, fit.Width, fit.Height), label));
     }
 
-    public void Remove(TranslatedBlock block)
+    private void Remove(TranslatedBlock block)
     {
         int index = _blocks.FindIndex(b => ReferenceEquals(b.Block, block));
         if (index < 0) return;

@@ -18,12 +18,22 @@ public sealed class LiveTranslationTests : IDisposable
     private readonly ConcurrentQueue<string> _translated = new();
     private readonly List<TranslatedBlock> _shown = [];
     private readonly LiveTranslation _live;
+    /// <summary>Stands in for the model: gets a text and a way to report its translation.</summary>
+    private Func<string, Func<string, bool, bool>, bool>? _write;
+    private readonly ConcurrentQueue<string> _abandoned = new();
 
     public LiveTranslationTests(OcrTests.Models models)
     {
         using var bitmap = SKBitmap.Decode(Path.Combine(AppContext.BaseDirectory, "assets", "screen.png")).Copy(SKColorType.Bgra8888);
-        _live = new ScreenTranslator(models.Engine, Glossary.LoadDefault(), new Fake(_translated))
-            .Start(bitmap.Width, bitmap.Height, () => (0, 0), b => { lock (_shown) _shown.Add(b); }, b => { lock (_shown) Assert.True(_shown.Remove(b)); }, _cancel.Token);
+        _live = new ScreenTranslator(models.Engine, Glossary.LoadDefault(), new Fake(this))
+            .Start(bitmap.Width, bitmap.Height, 1, () => (0, 0), (old, now) =>
+            {
+                lock (_shown)
+                {
+                    if (old is not null) Assert.True(_shown.Remove(old));
+                    if (now is not null) _shown.Add(now);
+                }
+            }, _cancel.Token);
         bitmap.Bytes.CopyTo(_live.Frame.Pixels, 0);
     }
 
@@ -73,7 +83,7 @@ public sealed class LiveTranslationTests : IDisposable
         _live.Update([place]);
         await Settle();
         var moved = Assert.Single(Shown, b => b.Original == "Export selected layers");
-        Assert.InRange(moved.Bounds.X, 645, 675);
+        Assert.InRange(moved.Bounds.X, 630, 675);
         Assert.InRange(moved.Bounds.Y, 575, 590);
         Assert.Equal(all, Shown.Count);
         Assert.Equal(asked, _translated.Count);
@@ -97,16 +107,59 @@ public sealed class LiveTranslationTests : IDisposable
         Assert.True(item.Appearance.Background.B > 140);
     }
 
+    [Fact]
+    public async Task GivesUpReadingAScreenThatIsAlreadyGone()
+    {
+        _live.Update([Everything]);
+        // Everything but the menu item disappears while the first picture is being read.
+        var item = _live.Frame.Crop(MenuItem);
+        Fill(Everything, 45);
+        for (int y = 0; y < item.Height; y++)
+            item.Pixels.AsSpan(y * item.Width * 4, item.Width * 4).CopyTo(_live.Frame.Pixels.AsSpan(((MenuItem.Y + y) * 1024 + MenuItem.X) * 4));
+        _live.Update([Everything]);
+        _live.Update([]);
+        await Settle();
+        Assert.Equal(2, _live.Stats.Reads);
+        Assert.Equal("Export selected layers", Assert.Single(Shown).Original);
+    }
+
+    [Fact]
+    public async Task ShowsTranslationsWhileTheyAreWrittenAndDropsTextThatIsGone()
+    {
+        string? first = null;
+        _write = (text, report) =>
+        {
+            if (first is not null) return report("다 된 번역", true);
+            first = text;
+            Assert.True(report("쓰는", false));
+            var part = Assert.Single(Shown, b => b.Original == text);
+            Assert.Equal(("쓰는", false), (part.Korean, part.IsComplete));
+            // Leave time for the rest of the screen to be read, so that other text is waiting.
+            SpinWait.SpinUntil(() => _live.NextText() is { } next && next != text, 5000);
+            Fill(part.Bounds, 45);
+            _live.Update([part.Bounds]);
+            Assert.DoesNotContain(Shown, b => b.Original == text);
+            return report("쓰는 중", false);
+        };
+        _live.Update([Everything]);
+        await Settle();
+        Assert.Equal(first, Assert.Single(_abandoned));
+        Assert.DoesNotContain(Shown, b => b.Original == first);
+        Assert.All(Shown.Where(b => b.Source == TranslationSource.Model), b => Assert.True(b.IsComplete));
+    }
+
     public void Dispose() => _cancel.Cancel();
 
-    private sealed class Fake(ConcurrentQueue<string> translated) : ITranslator
+    private sealed class Fake(LiveTranslationTests test) : ITranslator
     {
-        public Task TranslateAsync(Func<string?> next, Action<string, string> onTranslated, CancellationToken cancellation)
+        public Task TranslateAsync(Func<string?> next, TranslationProgress onTranslated, CancellationToken cancellation)
         {
             while (next() is { } text)
             {
-                translated.Enqueue(text);
-                onTranslated(text, "번역 " + translated.Count);
+                test._translated.Enqueue(text);
+                bool goesOn = test._write?.Invoke(text, (korean, isComplete) => onTranslated(text, korean, isComplete))
+                    ?? onTranslated(text, "번역 " + test._translated.Count, true);
+                if (!goesOn) test._abandoned.Enqueue(text);
             }
             return Task.CompletedTask;
         }

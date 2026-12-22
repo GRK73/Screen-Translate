@@ -34,6 +34,11 @@ internal static class SmokeTest
             Native.SetWindowPos(new WindowInteropHelper(stage).Handle, Native.HwndTopmost, monitor.X, monitor.Y, monitor.Width, monitor.Height, Native.SwpShowWindow);
             await Task.Delay(1500);
 
+            // Switched off while the model is writing and on again, the translation has to start over cleanly.
+            var interrupted = new OverlaySession(engine.Translator!);
+            await Until("First sentence of the model", () => interrupted.Shown.Any(b => b.Source == Core.TranslationSource.Model));
+            await interrupted.CloseAsync();
+
             var session = new OverlaySession(engine.Translator!);
             var stats = await session.Completion;
             bool followed = await FollowsChangesAsync(session, stage);
@@ -82,14 +87,14 @@ internal static class SmokeTest
         bool vanished = await Until("Removed text hidden", () => session.Shown.All(b => b.Original != "Save changes"));
         Log.Write(session.Stats.ToString());
         return quiet && appeared && vanished;
+    }
 
-        static async Task<bool> Until(string what, Func<bool> condition)
-        {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            while (!condition() && clock.ElapsedMilliseconds < 8000) await Task.Delay(5);
-            Log.Write($"{what}: {(condition() ? $"after {clock.ElapsedMilliseconds} ms" : "never")}");
-            return condition();
-        }
+    private static async Task<bool> Until(string what, Func<bool> condition)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && clock.ElapsedMilliseconds < 8000) await Task.Delay(5);
+        Log.Write($"{what}: {(condition() ? $"after {clock.ElapsedMilliseconds} ms" : "never")}");
+        return condition();
     }
 
     private static void Save(Core.Imaging.ScreenImage image, string path)
