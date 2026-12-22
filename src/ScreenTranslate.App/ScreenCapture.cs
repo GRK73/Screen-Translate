@@ -1,0 +1,43 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using ScreenTranslate.Core.Imaging;
+
+namespace ScreenTranslate.App;
+
+internal static class ScreenCapture
+{
+    /// <summary>The monitor the mouse is on, in physical pixels.</summary>
+    public static PixelRect MonitorUnderCursor()
+    {
+        Native.GetCursorPos(out var p);
+        var b = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(p.X, p.Y)).Bounds;
+        return new PixelRect(b.X, b.Y, b.Width, b.Height);
+    }
+
+    public static ScreenImage Capture(PixelRect area)
+    {
+        nint screen = Native.GetDC(0), memory = Native.CreateCompatibleDC(screen), bitmap = 0, previous = 0;
+        try
+        {
+            var info = new Native.BitmapInfo
+            {
+                Size = 40, Width = area.Width, Height = -area.Height, Planes = 1, BitCount = 32,
+            };
+            bitmap = Native.CreateDIBSection(screen, info, 0, out nint bits, 0, 0);
+            if (bitmap == 0) throw new Win32Exception("화면을 담을 메모리를 만들지 못했습니다.");
+            previous = Native.SelectObject(memory, bitmap);
+            if (!Native.BitBlt(memory, 0, 0, area.Width, area.Height, screen, area.X, area.Y, Native.SrcCopy | Native.CaptureBlt))
+                throw new Win32Exception();
+            var pixels = new byte[area.Width * area.Height * 4];
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            return new ScreenImage(area.Width, area.Height, pixels);
+        }
+        finally
+        {
+            if (previous != 0) Native.SelectObject(memory, previous);
+            if (bitmap != 0) Native.DeleteObject(bitmap);
+            Native.DeleteDC(memory);
+            Native.ReleaseDC(0, screen);
+        }
+    }
+}

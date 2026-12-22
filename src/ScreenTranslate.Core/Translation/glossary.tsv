@@ -1,0 +1,231 @@
+# 원문|원문|...<TAB>한국어. 대소문자는 구분하지 않으며 블록 전체가 일치할 때만 쓰입니다.
+File|ファイル|文件|檔案	파일
+Edit|編集|编辑|編輯	편집
+View|表示|视图|檢視|查看	보기
+Tools|ツール|工具	도구
+Window|ウィンドウ|窗口|視窗	창
+Help|ヘルプ|帮助|幫助|說明	도움말
+Home|ホーム|首页|首頁|主页	홈
+Insert|挿入|插入	삽입
+Format|書式|格式	서식
+Options|オプション|选项|選項	옵션
+Settings|設定|设置|設置	설정
+Preferences|環境設定|偏好设置|首选项	환경설정
+Properties|プロパティ|属性|內容	속성
+New|新規|新規作成|新建|新增	새로 만들기
+New File|新しいファイル|新建文件	새 파일
+New Folder|新しいフォルダー|新しいフォルダ|新建文件夹	새 폴더
+New Project|新しいプロジェクト|新規プロジェクト|新建项目	새 프로젝트
+New Tab|新しいタブ|新标签页|新建标签页	새 탭
+New Window|新しいウィンドウ|新窗口|新建窗口	새 창
+Open|開く|打开|開啟	열기
+Open File|ファイルを開く|打开文件	파일 열기
+Open Folder|フォルダーを開く|フォルダを開く|打开文件夹	폴더 열기
+Open With|プログラムから開く|打开方式	연결 프로그램
+Recent|Recent Files|最近使ったファイル|最近|最近文件	최근 항목
+Save|保存|保存する|儲存	저장
+Save As|名前を付けて保存|另存为|另存新檔	다른 이름으로 저장
+Save All|すべて保存|全部保存	모두 저장
+Save Changes|変更を保存|保存更改	변경 사항 저장
+Close|閉じる|关闭|關閉	닫기
+Close All|すべて閉じる|全部关闭	모두 닫기
+Exit|Quit|終了|退出|結束	종료
+Undo|元に戻す|取り消し|撤销|撤消|復原	실행 취소
+Redo|やり直し|やり直す|重做|取消復原	다시 실행
+Cut|切り取り|カット|剪切|剪下	잘라내기
+Copy|コピー|复制|複製	복사
+Paste|貼り付け|ペースト|粘贴|貼上	붙여넣기
+Duplicate|複製する	복제
+Delete|削除|删除|刪除	삭제
+Remove|取り除く|移除	제거
+Rename|名前の変更|名前を変更|重命名|重新命名	이름 바꾸기
+Select All|すべて選択|全选|全選	모두 선택
+Deselect|選択解除|取消选择	선택 해제
+Select|選択|选择|選擇	선택
+Find|検索する|查找|尋找	찾기
+Search|検索|搜索|搜尋	검색
+Replace|置換|替换|取代	바꾸기
+Find and Replace|検索と置換|查找和替换	찾기 및 바꾸기
+Print|印刷|打印|列印	인쇄
+Print Preview|印刷プレビュー|打印预览	인쇄 미리 보기
+Page Setup|ページ設定|页面设置	페이지 설정
+Preview|プレビュー|预览|預覽	미리 보기
+Import|インポート|導入|导入|匯入	가져오기
+Export|エクスポート|导出|匯出	내보내기
+Share|共有|分享	공유
+Send|送信|发送|傳送	보내기
+Download|Downloads|ダウンロード|下载|下載	다운로드
+Upload|アップロード|上传|上傳	업로드
+Install|インストール|安装|安裝	설치
+Uninstall|アンインストール|卸载|解除安裝	제거
+Update|アップデート|更新	업데이트
+Updates	업데이트
+Check for Updates|更新プログラムの確認|アップデートを確認|检查更新	업데이트 확인
+Update Now|今すぐ更新|立即更新	지금 업데이트
+OK|Okay|确定|確定	확인
+Confirm|確認|确认|確認する	확인
+Cancel|キャンセル|取消	취소
+Apply|適用|应用|套用	적용
+Yes|はい|是	예
+No|いいえ|否	아니요
+Done|完了|完成	완료
+Finish	마침
+Next|次へ|下一步|下一个	다음
+Previous|前へ|上一步|上一个	이전
+Back|戻る|返回	뒤로
+Forward|進む|前进	앞으로
+Continue|続ける|続行|继续|繼續	계속
+Skip|スキップ|跳过|略過	건너뛰기
+Retry|Try Again|再試行|もう一度|重试|重試	다시 시도
+Reset|リセット|重置|重設	초기화
+Refresh|Reload|再読み込み|刷新|重新整理	새로 고침
+Restore|復元|还原|還原|恢复	복원
+Restart|再起動|重新启动|重启|重新啟動	다시 시작
+Shut Down|シャットダウン|关机|關機	시스템 종료
+Sleep|スリープ|睡眠	절전
+Start|開始|スタート|开始|開始する	시작
+Stop|停止|中止	중지
+Pause|一時停止|暂停|暫停	일시정지
+Resume|再開|恢复播放	재개
+Play|再生|播放	재생
+録画|録音|录制	녹화
+Run|実行|运行|執行	실행
+Debug|デバッグ|调试|偵錯	디버그
+Build|ビルド|生成	빌드
+Terminal|ターミナル|终端|終端機	터미널
+Extensions|拡張機能|扩展|擴充功能	확장
+Plugins|プラグイン|插件	플러그인
+Zoom In|拡大|放大	확대
+Zoom Out|縮小|缩小	축소
+Zoom|ズーム|缩放	확대/축소
+Full Screen|Fullscreen|全画面表示|全画面|全屏|全螢幕	전체 화면
+Minimize|最小化	최소화
+Maximize|最大化	최대화
+Language|言語|语言|語言	언어
+Theme|テーマ|主题|主題	테마
+Dark Mode|ダークモード|深色模式	다크 모드
+Light Mode|ライトモード|浅色模式	라이트 모드
+Appearance|外観|外观	모양
+General|一般|全般|通用|常规	일반
+Advanced|詳細設定|高度な設定|高级|進階	고급
+Display|ディスプレイ|画面|显示|顯示	디스플레이
+Sound|Audio|サウンド|音声|声音|聲音	소리
+Volume|音量	음량
+Graphics|グラフィック|グラフィックス|图形|画质	그래픽
+Resolution|解像度|分辨率|解析度	해상도
+Controls|操作|操作設定|控制	조작
+Keyboard|キーボード|键盘|鍵盤	키보드
+Mouse|マウス|鼠标|滑鼠	마우스
+Network|ネットワーク|网络|網路	네트워크
+Notifications|通知|お知らせ	알림
+Privacy|プライバシー|隐私|隱私	개인 정보 보호
+Security|セキュリティ|安全|安全性	보안
+Account|アカウント|账户|账号|帳戶|帳號	계정
+Profile|プロフィール|个人资料|個人檔案	프로필
+Sign In|Log In|Login|ログイン|サインイン|登录|登入	로그인
+Sign Out|Log Out|Logout|ログアウト|サインアウト|退出登录|登出	로그아웃
+Sign Up|Register|新規登録|会員登録|注册|註冊	가입하기
+Username|User Name|ユーザー名|用户名|使用者名稱	사용자 이름
+Password|パスワード|密码|密碼	비밀번호
+Forgot Password?|パスワードをお忘れですか？|パスワードを忘れた|忘记密码？|忘记密码	비밀번호를 잊으셨나요?
+Email|メール|メールアドレス|邮箱|电子邮件|電子郵件	이메일
+Name|名前|名称|名稱	이름
+Date|日付|日期	날짜
+Time|時間|时间|時刻	시간
+Size|サイズ|大小	크기
+Type|種類|类型|類型	유형
+Status|状態|ステータス|状态|狀態	상태
+Description|説明|描述	설명
+Details|詳細|详情|詳情|详细信息	자세히
+Learn More|詳しく見る|もっと詳しく|了解更多|瞭解更多	자세히 알아보기
+More|もっと見る|更多	더 보기
+Show More|さらに表示|显示更多|顯示更多	더 보기
+Show Less|折りたたむ|收起	간략히
+See All|View All|すべて見る|すべて表示|查看全部	모두 보기
+All|すべて|全て|全部	전체
+None|なし|无|無	없음
+Default|デフォルト|既定|默认|預設	기본값
+Custom|カスタム|自定义|自訂	사용자 지정
+Enable|有効にする|启用|啟用	사용
+Disable|無効にする|禁用|停用	사용 안 함
+Enabled|有効|已启用	사용 중
+Disabled|無効|已禁用	사용 안 함
+On|オン|开启|開啟中	켜짐
+Off|オフ|关	꺼짐
+Add|追加|添加|加入	추가
+Create|作成|创建|建立	만들기
+Clear|クリア|清除|清空	지우기
+Filter|フィルター|筛选|篩選	필터
+Sort|Sort By|並べ替え|排序	정렬
+Loading|読み込み中|加载中|載入中	불러오는 중
+Please Wait|お待ちください|しばらくお待ちください|请稍候|請稍候	잠시만 기다려 주세요
+Error|エラー|错误|錯誤	오류
+Warning|警告	경고
+Information|Info|情報|信息|資訊	정보
+Success|成功	성공
+Failed|失敗|失败	실패
+Folder|フォルダー|フォルダ|文件夹|資料夾	폴더
+Files|文件列表	파일
+Documents|ドキュメント|文档|文件夾	문서
+Pictures|Images|ピクチャ|画像|图片|圖片	사진
+Videos|Video|ビデオ|動画|视频|影片	동영상
+Music|ミュージック|音楽|音乐|音樂	음악
+Desktop|デスクトップ|桌面	바탕 화면
+Trash|Recycle Bin|ごみ箱|ゴミ箱|回收站|資源回收筒	휴지통
+Favorites|Bookmarks|お気に入り|ブックマーク|收藏夹|收藏|书签|我的最愛	즐겨찾기
+History|履歴|历史记录|歷史記錄	기록
+Comments|コメント|评论|留言	댓글
+Reply|返信|回复|回覆	답장
+Like|いいね|いいね！|点赞|讚	좋아요
+Follow|フォロー|フォローする|关注|追蹤	팔로우
+Subscribe|チャンネル登録|订阅|訂閱	구독
+Message|Messages|メッセージ|消息|訊息	메시지
+Chat|チャット|聊天	채팅
+Friends|フレンド|友達|好友	친구
+Online|オンライン|在线|線上	온라인
+Offline|オフライン|离线|離線	오프라인
+Add to Cart|カートに入れる|カートに追加|加入购物车|加入購物車	장바구니에 담기
+Cart|カート|购物车|購物車	장바구니
+Buy Now|今すぐ買う|今すぐ購入|立即购买|立即購買	바로 구매
+Checkout|レジに進む|结账|結帳|去结算	결제하기
+Price|価格|价格|價格	가격
+Free|無料|免费|免費	무료
+Out of Stock|Sold Out|在庫切れ|売り切れ|缺货|已售罄|售罄	품절
+In Stock|在庫あり|有货	재고 있음
+New Game|ニューゲーム|はじめから|新游戏|开始游戏|新遊戲	새 게임
+Load Game|ロード|つづきから|读取存档|载入游戏	게임 불러오기
+Save Game|セーブ|セーブする|保存游戏	게임 저장
+Main Menu|メインメニュー|タイトルに戻る|主菜单|主選單	메인 메뉴
+Menu|メニュー|菜单|選單	메뉴
+Inventory|インベントリ|持ち物|背包|物品栏	인벤토리
+Item|Items|アイテム|道具|物品	아이템
+Equipment|Equip|装備|装备|裝備	장비
+Skills|Skill|スキル|技能	스킬
+Quest|Quests|クエスト|任务|任務	퀘스트
+Map|マップ|地図|地图|地圖	지도
+Shop|Store|ショップ|商店	상점
+Level|レベル|等级|等級	레벨
+Attack|攻撃|こうげき|たたかう|攻击|攻擊	공격
+Defense|Defend|防御|ぼうぎょ	방어
+Escape|にげる|逃げる|逃跑	도망가기
+Magic|魔法|まほう	마법
+Difficulty|難易度|难度|難度	난이도
+Easy|イージー|かんたん|简单|簡單	쉬움
+Normal|ノーマル|ふつう|普通	보통
+Hard|ハード|むずかしい|困难|困難	어려움
+Game Over|ゲームオーバー|游戏结束|遊戲結束	게임 오버
+About|について|关于|關於	정보
+Contact Us|お問い合わせ|联系我们|聯絡我們	문의하기
+Support|サポート|支持|支援	지원
+Terms of Service|利用規約|服务条款|服務條款	이용약관
+Privacy Policy|プライバシーポリシー|隐私政策|隱私政策|隱私權政策	개인정보 처리방침
+Agree|Accept|同意する|同意|接受	동의
+Decline|同意しない|拒绝|拒絕	거부
+Accept All|すべて同意|すべて許可|全部接受	모두 허용
+Reject All|すべて拒否|全部拒绝	모두 거부
+Not Now|Later|後で|今はしない|稍后|以后再说	나중에
+Remind Me Later|後で通知する|稍后提醒我|稍后提醒	나중에 알림
+Don't show again|Don't show this again|今後表示しない|不再显示|不再提示	다시 표시 안 함
+Today|今日|今天	오늘
+Yesterday|昨日|昨天	어제
+Tomorrow|明日|明天	내일
