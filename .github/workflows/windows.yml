@@ -41,9 +41,12 @@ jobs:
       - name: Translate a real desktop
         shell: pwsh
         run: |
+          # The second folder name is what a Korean user name does to the path.
+          New-Item -ItemType Junction -Path 모델 -Target models | Out-Null
           foreach ($picture in 'screen', 'bubbles') {
+            $models = if ($picture -eq 'screen') { 'models' } else { '모델' }
             $app = Start-Process publish/ScreenTranslate/ScreenTranslate.exe -PassThru -ArgumentList `
-              '--smoke', "tests/ScreenTranslate.Tests/assets/$picture.png", "smoke-$picture.png", 'models'
+              '--smoke', "tests/ScreenTranslate.Tests/assets/$picture.png", "smoke-$picture.png", $models
             if (-not $app.WaitForExit(600000)) { $app.Kill(); $timedOut = $true }
             Get-Content "$env:LOCALAPPDATA/ScreenTranslate/log.txt" -Encoding utf8 | Where-Object { $_ -notmatch "llama_model_loader|print_info|control token" }
             if ($timedOut) { throw "The app did not finish $picture.png in time." }
