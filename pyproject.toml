@@ -1,0 +1,44 @@
+[project]
+name = "screen-translate-finetune"
+version = "0.1.0"
+description = "LoRA fine-tuning of Hy-MT3 1.8B for Screen-Translate"
+requires-python = "==3.12.*"
+dependencies = [
+    "transformers>=5.6.0,<6",
+    "peft>=0.18.1",
+    "accelerate>=1.11.0",
+    "safetensors",
+    "sentencepiece",
+    "protobuf",
+    "huggingface-hub",
+    "tensorboard",
+]
+
+# cpu: 데이터 정리, 병합, Q8 변환, 동작 점검용. gpu: 실제 학습용(NVIDIA).
+[project.optional-dependencies]
+cpu = ["torch==2.16.0"]
+gpu = ["torch==2.16.0"]
+
+[tool.uv]
+package = false
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "gpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Backend Condition="'$(Backend)' == ''">Cpu</Backend>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ScreenTranslate.Core/ScreenTranslate.Core.csproj" />
+    <PackageReference Include="LLamaSharp.Backend.$(Backend)" Version="1.1.2" />
+  </ItemGroup>
+</Project>

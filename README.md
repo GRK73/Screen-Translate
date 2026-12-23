@@ -7,7 +7,7 @@
 
 ## 사용법
 
-1. `ScreenTranslate.exe`를 실행합니다. 처음 한 번은 모델 약 2GB를 내려받습니다.
+1. [최신 버전](https://github.com/GRK73/Screen-Translate/releases/latest)에서 `ScreenTranslate-windows.zip`을 내려받아 압축을 풀고 `ScreenTranslate.exe`를 실행합니다. 처음 한 번은 모델 약 2GB를 자동으로 내려받습니다. 서명하지 않은 프로그램이라 Windows가 경고를 띄울 수 있습니다.
 2. "준비됐습니다"가 뜨면 단축키를 씁니다.
 
 | 조작 | 동작 |
@@ -62,4 +62,4 @@ dotnet publish src/ScreenTranslate.App -c Release -o publish/ScreenTranslate
 ## 사용한 모델
 
 - 글자 인식: [PP-OCRv6 / PP-OCRv5](https://huggingface.co/PaddlePaddle) (Apache 2.0)
-- 번역: [Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) (Apache 2.0)
+- 번역: [Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) (Apache 2.0)를 파인튜닝한 모델. 바꾼 내용과 학습 데이터 출처는 [MODEL.md](MODEL.md), 학습 방법은 [FINETUNE.md](FINETUNE.md)에 있습니다. 설정에서 원본으로 바꿀 수 있습니다.

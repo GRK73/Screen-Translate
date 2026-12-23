@@ -63,3 +63,23 @@ jobs:
           path: |
             smoke-*.png
             shots
+
+  # A tag such as v0.1.0 that passes everything above becomes a download page.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ScreenTranslate-windows
+          path: ScreenTranslate
+      - run: |
+          zip -qr ScreenTranslate-windows.zip ScreenTranslate
+          gh release create "$GITHUB_REF_NAME" ScreenTranslate-windows.zip --verify-tag --title "화면 번역기 $GITHUB_REF_NAME" --notes \
+            "\`ScreenTranslate-windows.zip\`을 내려받아 압축을 풀고 \`ScreenTranslate.exe\`를 실행하세요. 처음 켤 때 모델 약 2GB를 자동으로 내려받습니다. 사용법은 [README](https://github.com/$GITHUB_REPOSITORY#readme)에 있습니다."
+        env:
+          GH_TOKEN: ${{ github.token }}

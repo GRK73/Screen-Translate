@@ -4,7 +4,7 @@ public sealed record ModelFile(string RelativePath, string Url, long Size);
 
 public sealed record TranslationModel(string Id, string DisplayName, ModelFile File);
 
-/// <summary>Every model file the program uses, pinned to an exact Hugging Face revision.</summary>
+/// <summary>Every model file the program uses. Hugging Face downloads are pinned to an exact revision.</summary>
 public static class ModelCatalog
 {
     public const string Detector = "PP-OCRv6_small_det_onnx";
@@ -20,7 +20,10 @@ public static class ModelCatalog
 
     public static IReadOnlyList<TranslationModel> Translation { get; } =
     [
-        new("hy-mt3-1.8b-q8", "기본 · Hy-MT3 1.8B Q8 (1.9GB)", Tencent("Hy-MT3-1.8B", "02969629feae5b30a9c084179517a5de188f8862", "Hy-MT3-1.8B-Q8_0.gguf", 1908528448)),
+        // Fine-tuned with the scripts in this repository, see MODEL.md.
+        new("hy-mt3-1.8b-half-q8", "기본 · Hy-MT3 1.8B Q8 파인튜닝 (1.9GB)", new("Hy-MT3-1.8B-half-Q8_0.gguf",
+            "https://github.com/GRK73/Screen-Translate/releases/download/model-1/Hy-MT3-1.8B-half-Q8_0.gguf", 1908528352)),
+        new("hy-mt3-1.8b-q8", "원본 · Hy-MT3 1.8B Q8 (1.9GB)", Tencent("Hy-MT3-1.8B", "02969629feae5b30a9c084179517a5de188f8862", "Hy-MT3-1.8B-Q8_0.gguf", 1908528448)),
         new("hy-mt3-7b-q4", "고품질 · Hy-MT3 7B Q4 (5.1GB, 그래픽카드 권장)", Tencent("Hy-MT3-7B", "4447cb3fa166b0a9b7219fe942a7fa979ac46423", "Hy-MT3-7B-Q4_K_M.gguf", 5145531232)),
     ];
 

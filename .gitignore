@@ -6,3 +6,12 @@ publish/
 models/
 *.gguf
 *.onnx
+/.venv/
+/raw/
+/data/
+/runs/
+/tools/
+__pycache__/
+*.jsonl
+*.jsonl.gz
+*.safetensors
