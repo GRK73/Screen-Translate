@@ -24,6 +24,18 @@ public sealed class ModelStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ResumesWhenTheConnectionGoesSilent()
+    {
+        var server = new FakeServer { SilentAfter = 3000 };
+        var store = new ModelStore(_folder, new HttpClient(server)) { StallTimeout = TimeSpan.FromMilliseconds(200) };
+
+        await store.EnsureAsync([File1], null, default).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(Content, File.ReadAllBytes(store.PathOf(File1)));
+        Assert.Equal([0L, 3000L], server.Offsets);
+    }
+
+    [Fact]
     public async Task SkipsFilesThatAreComplete()
     {
         var server = new FakeServer();
@@ -40,14 +52,29 @@ public sealed class ModelStoreTests : IDisposable
     {
         public List<long> Offsets { get; } = [];
 
+        /// <summary>The first response stops after this many bytes without closing the connection.</summary>
+        public int? SilentAfter { get; init; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             int from = (int)(request.Headers.Range?.Ranges.First().From ?? 0);
             Offsets.Add(from);
             return Task.FromResult(new HttpResponseMessage(from > 0 ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(Content[from..]),
+                Content = SilentAfter is { } length && Offsets.Count == 1
+                    ? new StreamContent(new SilentStream(Content[..length]))
+                    : new ByteArrayContent(Content[from..]),
             });
+        }
+    }
+
+    private sealed class SilentStream(byte[] content) : MemoryStream(content)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await base.ReadAsync(buffer, cancellationToken);
+            if (read == 0) await Task.Delay(Timeout.Infinite, cancellationToken);
+            return read;
         }
     }
 }

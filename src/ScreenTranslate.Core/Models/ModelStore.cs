@@ -15,6 +15,9 @@ public sealed class ModelStore(string root, HttpClient http)
 
     public string Root { get; } = root;
 
+    /// <summary>A connection that sends nothing for this long is given up and the download resumed on a new one.</summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
     public string PathOf(ModelFile file) => Path.Combine(Root, file.RelativePath);
 
     public bool Has(ModelFile file) => new FileInfo(PathOf(file)) is { Exists: true } info && info.Length == file.Size;
@@ -61,20 +64,23 @@ public sealed class ModelStore(string root, HttpClient http)
         }
         if (have < file.Size)
         {
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            stall.CancelAfter(StallTimeout);
             using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
             if (have > 0) request.Headers.Range = new RangeHeaderValue(have, null);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stall.Token);
             response.EnsureSuccessStatusCode();
             bool resumed = response.StatusCode == HttpStatusCode.PartialContent;
             if (!resumed) have = 0;
 
-            await using var input = await response.Content.ReadAsStreamAsync(cancellation);
+            await using var input = await response.Content.ReadAsStreamAsync(stall.Token);
             await using var output = new FileStream(partial, resumed ? FileMode.Append : FileMode.Create, FileAccess.Write);
             var buffer = new byte[1 << 17];
             long lastReport = Environment.TickCount64;
             int read;
-            while ((read = await input.ReadAsync(buffer, cancellation)) > 0)
+            while ((read = await input.ReadAsync(buffer, stall.Token)) > 0)
             {
+                stall.CancelAfter(StallTimeout);
                 await output.WriteAsync(buffer.AsMemory(0, read), cancellation);
                 have += read;
                 if (Environment.TickCount64 - lastReport < 100) continue;
