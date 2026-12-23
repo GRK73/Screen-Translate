@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           # The second folder name is what a Korean user name does to the path.
-          New-Item -ItemType Junction -Path 모델 -Target models | Out-Null
+          New-Item -ItemType Junction -Path 모델 -Target (Resolve-Path models) | Out-Null
           foreach ($picture in 'screen', 'bubbles') {
             $models = if ($picture -eq 'screen') { 'models' } else { '모델' }
             $app = Start-Process publish/ScreenTranslate/ScreenTranslate.exe -PassThru -ArgumentList `
