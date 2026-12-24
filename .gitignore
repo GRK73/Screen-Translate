@@ -9,6 +9,7 @@ models/
 /.venv/
 /raw/
 /data/
+/data-tone/
 /runs/
 /tools/
 __pycache__/

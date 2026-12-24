@@ -7,7 +7,7 @@
 
 ## 사용법
 
-1. [최신 버전](https://github.com/GRK73/Screen-Translate/releases/latest)에서 `ScreenTranslate-windows.zip`을 내려받아 압축을 풀고 `ScreenTranslate.exe`를 실행합니다. 처음 한 번은 모델 약 2GB를 자동으로 내려받습니다. 서명하지 않은 프로그램이라 Windows가 경고를 띄울 수 있습니다.
+1. [최신 버전](https://github.com/GRK73/Screen-Translate/releases/latest)에서 `ScreenTranslate-windows.zip`을 내려받아 압축을 풀고 `ScreenTranslate.exe`를 실행합니다. 처음 한 번은 모델 약 1.4GB를 자동으로 내려받습니다. 서명하지 않은 프로그램이라 Windows가 경고를 띄울 수 있습니다.
 2. "준비됐습니다"가 뜨면 단축키를 씁니다.
 
 | 조작 | 동작 |

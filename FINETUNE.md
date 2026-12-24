@@ -43,6 +43,13 @@ PowerShell에서 이 폴더를 열고 실행합니다. 스크립트 실행이 �
 
 튜닝 세기를 절반으로 낮추려면 `runs/open1/adapter`를 `runs/half/adapter`로 복사하고, `adapter_config.json`의 `lora_alpha`를 128에서 64로 바꾼 뒤 `export.py half`를 실행합니다. 결과는 `MODEL.md`에 있습니다.
 
+### 말투 데이터를 더하고 Q4_K_M으로 바꾸기 (2026-12-24, 지금 앱의 모델)
+
+1. `python scripts/make_tone.py 모델 runs/tone2/pairs.jsonl` 말투가 분명한 문장을 만들고 채점 (GPU와 `vllm` 필요)
+2. `python scripts/build_tone.py runs/tone2/pairs.jsonl` 걸러서 기존 데이터와 합쳐 `data-tone`에 저장
+3. `data-tone`으로 위와 같이 학습하고 세기를 절반으로 낮춰 16비트 GGUF로 병합
+4. 학습 문장으로 `llama-imatrix`를 돌린 뒤 `llama-quantize`로 변환. 텐서 형식은 공식 파일에 맞춰 토큰 임베딩과 `ffn_down`은 Q6_K, 어텐션은 Q8_0, `ffn_gate`와 `ffn_up`은 Q4_K
+
 ## GPU 컴퓨터에서 학습
 
 Tencent 공식 가이드의 1.8B LoRA 최소 사양은 24GB 이상 GPU 1장입니다(길이 8192 토큰 기준. 이 환경은 `train.toml`의 384 토큰, RTX 4090에서 최대 8.2GB 사용).

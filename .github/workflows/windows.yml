@@ -83,6 +83,6 @@ jobs:
       - run: |
           zip -qr ScreenTranslate-windows.zip ScreenTranslate
           gh release create "$GITHUB_REF_NAME" ScreenTranslate-windows.zip --verify-tag --title "화면 번역기 $GITHUB_REF_NAME" --notes \
-            "\`ScreenTranslate-windows.zip\`을 내려받아 압축을 풀고 \`ScreenTranslate.exe\`를 실행하세요. 처음 켤 때 모델 약 2GB를 자동으로 내려받습니다. 사용법은 [README](https://github.com/$GITHUB_REPOSITORY#readme)에 있습니다."
+            "\`ScreenTranslate-windows.zip\`을 내려받아 압축을 풀고 \`ScreenTranslate.exe\`를 실행하세요. 처음 켤 때 모델 약 1.4GB를 자동으로 내려받습니다. 사용법은 [README](https://github.com/$GITHUB_REPOSITORY#readme)에 있습니다."
         env:
           GH_TOKEN: ${{ github.token }}
