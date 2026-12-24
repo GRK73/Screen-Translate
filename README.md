@@ -22,6 +22,40 @@
 
 필요 사양: Windows 10 2004 이상(64비트), 메모리 8GB 이상. 그래픽카드(Vulkan)가 있으면 켤 때마다 그래픽카드와 CPU에 짧은 문장을 하나씩 번역시켜 보고 더 빠른 쪽을 씁니다. 쓰는 도중 그래픽카드에 오류가 나거나 게임 등으로 CPU보다 느려지면, 끝난 번역은 두고 나머지를 CPU로 이어서 번역합니다. 그래픽카드가 없으면 CPU로 돌립니다.
 
+### 이전 버전에서 올릴 때
+
+새 버전을 받아 실행하면 됩니다. v0.1에서 기본 모델을 쓰고 있었다면 v0.2.0부터는 새 기본 모델을 자동으로 내려받아 씁니다. 예전 기본 모델 `Hy-MT3-1.8B-half-Q8_0.gguf`(1.9GB)는 `%LOCALAPPDATA%\ScreenTranslate\models`에 남아 있으니 지워도 됩니다.
+
+## 번역 모델
+
+앱 창에서 고를 수 있습니다. 고른 모델이 PC에 없으면 그때 내려받습니다.
+
+| 모델 | 크기 | 설명 |
+|---|---|---|
+| 기본 · Hy-MT3 1.8B Q4 파인튜닝 | 1.35GB | 앱 문구와 대사, 메일, 안내문 등의 말투를 더 학습한 모델 |
+| 원본 · Hy-MT3 1.8B Q8 | 1.9GB | Tencent의 원본 |
+| 고품질 · Hy-MT3 7B Q4 | 5.1GB | 더 큰 모델. 그래픽카드 권장 |
+
+v0.2.0에서 기본 모델을 바꾸면서 잰 값입니다. 그래픽카드 없이 내장 그래픽만 있는 PC에서 CPU로 돌린 중간값이며, PC에 따라 달라집니다. 정확도는 COMET 점수(100점 만점)입니다.
+
+| | v0.1 (Q8) | v0.2.0 (Q4) |
+|---|---|---|
+| 글 하나, 첫 한국어가 보일 때까지 | 0.94초 | 0.83초 |
+| 글 하나, 번역이 끝날 때까지 | 2.0초 | 1.7초 |
+| 글 여섯 개, 번역이 끝날 때까지 | 8.1초 | 6.1초 |
+| 정확도, 일반 글 1,000개 | 82.72 | 82.77 |
+| 정확도, 앱 문구와 일상 문장 400개 | 90.34 | 90.32 |
+
+말투 시험을 포함한 자세한 비교는 [MODEL.md](MODEL.md)에 있습니다.
+
+## 알려진 한계
+
+- 글이 많은 웹페이지는 CPU만으로 화면 전체를 번역하는 데 수십 초가 걸릴 수 있습니다. 마우스와 가까운 글부터 번역합니다.
+- 글이 빽빽한 목록에서는 이웃한 번역끼리 겹칠 수 있습니다.
+- 짧은 일본어와 중국어 단어는 번역되지 않고 남을 때가 있습니다.
+- 인터넷 속어와 관용구는 자주 틀립니다.
+- NVIDIA와 AMD 그래픽카드에서의 속도는 아직 재지 않았습니다.
+
 ## 파일 위치
 
 `%LOCALAPPDATA%\ScreenTranslate`
@@ -49,6 +83,7 @@
 | `src/ScreenTranslate.Core` | 인식 · 묶기 · 번역 엔진 (운영체제와 무관) |
 | `src/ScreenTranslate.App` | Windows 앱: 단축키, 캡처, 투명 창 |
 | `src/ScreenTranslate.Cli` | 스크린샷 파일로 엔진을 시험하는 개발용 도구 |
+| `scripts` | 번역 모델 파인튜닝과 비교 ([FINETUNE.md](FINETUNE.md)) |
 | `tests` | 테스트 |
 
 ## 직접 빌드
@@ -62,4 +97,4 @@ dotnet publish src/ScreenTranslate.App -c Release -o publish/ScreenTranslate
 ## 사용한 모델
 
 - 글자 인식: [PP-OCRv6 / PP-OCRv5](https://huggingface.co/PaddlePaddle) (Apache 2.0)
-- 번역: [Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) (Apache 2.0)를 파인튜닝한 모델. 바꾼 내용과 학습 데이터 출처는 [MODEL.md](MODEL.md), 학습 방법은 [FINETUNE.md](FINETUNE.md)에 있습니다. 설정에서 원본으로 바꿀 수 있습니다.
+- 번역: [Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) (Apache 2.0)를 파인튜닝하고 Q4_K_M으로 줄인 모델. 바꾼 내용과 학습 데이터 출처는 [MODEL.md](MODEL.md), 학습 방법은 [FINETUNE.md](FINETUNE.md)에 있습니다.
