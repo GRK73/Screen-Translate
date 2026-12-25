@@ -11,7 +11,7 @@ namespace ScreenTranslate.App;
 
 public partial class MainWindow : Window
 {
-    private const int ToggleHotkey = 1, ReportHotkey = 2;
+    private const int ToggleHotkey = 1, ReportHotkey = 2, QuitHotkey = 3;
 
     private readonly Settings _settings = Settings.Load();
     private readonly Engine _engine = new(Path.Combine(Settings.Folder, "models"));
@@ -50,7 +50,7 @@ public partial class MainWindow : Window
             if (_quitting) return;
             e.Cancel = true;
             Hide();
-            _tray.ShowBalloonTip(3000, "화면 번역기", "계속 켜져 있습니다. Ctrl+Alt+T로 번역하고, 끝내려면 이 아이콘을 오른쪽 클릭하세요.", Forms.ToolTipIcon.Info);
+            _tray.ShowBalloonTip(3000, "화면 번역기", "계속 켜져 있습니다. Ctrl+Alt+T로 번역하고, Ctrl+Alt+Q로 끝냅니다.", Forms.ToolTipIcon.Info);
         };
     }
 
@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         const uint modifiers = Native.ModControl | Native.ModAlt | Native.ModNoRepeat;
         bool registered = Native.RegisterHotKey(_handle, ToggleHotkey, modifiers, 'T');
         registered &= Native.RegisterHotKey(_handle, ReportHotkey, modifiers, 'B');
+        registered &= Native.RegisterHotKey(_handle, QuitHotkey, modifiers, 'Q');
         Log.Write($"Hotkeys registered: {registered}");
         if (!registered) StatsText.Text = "다른 프로그램이 같은 단축키를 쓰고 있어 일부 단축키가 동작하지 않습니다.";
     }
@@ -73,6 +74,7 @@ public partial class MainWindow : Window
         Log.Write($"Hotkey {wParam}");
         if (wParam == ToggleHotkey) Toggle();
         else if (wParam == ReportHotkey) Report();
+        else if (wParam == QuitHotkey) Quit();
         return 0;
     }
 
@@ -181,11 +183,15 @@ public partial class MainWindow : Window
 
     private async void Quit()
     {
+        if (_quitting) return;
         _quitting = true;
         await StopAsync();
         Native.UnregisterHotKey(_handle, ToggleHotkey);
         Native.UnregisterHotKey(_handle, ReportHotkey);
+        Native.UnregisterHotKey(_handle, QuitHotkey);
         _tray.Dispose();
+        // Models still being loaded cannot be freed: the graphics driver crashes. Downloads resume next time.
+        if (!_ready) Process.GetCurrentProcess().Kill();
         _engine.Dispose();
         Application.Current.Shutdown();
     }

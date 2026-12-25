@@ -72,6 +72,13 @@ try {
     Wait-Until { (Count-Log 'LiveStats') -eq 2 } 10 'translation off again'
     Select-String -Path $log -Pattern 'TranslationStats|LiveStats|Capture:' | ForEach-Object Line
     if ($process.HasExited) { throw 'The app exited unexpectedly.' }
+
+    # Quit while the translation is on.
+    Press 'T'
+    Wait-Until { (Count-Log 'TranslationStats') -eq 3 } 30 'third translation'
+    Press 'Q'
+    Wait-Until { $process.HasExited } 15 'quit'
+    if ($process.ExitCode -ne 0) { throw "The app quit with $($process.ExitCode)." }
     if (Select-String -Path $log -Pattern 'Exception') { throw 'The log contains an exception.' }
 }
 finally {
